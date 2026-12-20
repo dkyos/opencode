@@ -2,6 +2,7 @@ import type { SessionInfo } from "@opencode/client"
 
 type Props = {
   open: boolean
+  mobile: boolean
   sessions: SessionInfo[]
   current?: string
   onSelect: (id: string) => void
@@ -20,7 +21,7 @@ function group(time: number): string {
   return "이전"
 }
 
-export function Sidebar({ open, sessions, current, onSelect, onNew, onToggle, onDelete }: Props) {
+export function Sidebar({ open, mobile, sessions, current, onSelect, onNew, onToggle, onDelete }: Props) {
   const groups: Array<[string, SessionInfo[]]> = []
   for (const session of sessions) {
     const label = group(session.time.updated)
@@ -29,8 +30,10 @@ export function Sidebar({ open, sessions, current, onSelect, onNew, onToggle, on
     else groups.push([label, [session]])
   }
 
+  // On phones the sidebar is a drawer: always full width, slid out of view when closed.
+  const full = open || mobile
   return (
-    <aside className={`sidebar ${open ? "open" : "closed"}`}>
+    <aside className={`sidebar ${open ? "open" : "closed"}${mobile ? " drawer" : ""}`} aria-hidden={mobile && !open}>
       <div className="sidebar-top">
         <button className="icon-btn" onClick={onToggle} title="사이드바" aria-label="사이드바">
           <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
@@ -38,16 +41,16 @@ export function Sidebar({ open, sessions, current, onSelect, onNew, onToggle, on
             <path d="M7.5 3.5v13" stroke="currentColor" strokeWidth="1.5" />
           </svg>
         </button>
-        {open ? <span className="brand">Agent</span> : null}
+        {full ? <span className="brand">Agent</span> : null}
       </div>
       <button className="new-chat" onClick={onNew} title="새 대화">
         <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
           <circle cx="10" cy="10" r="8" fill="currentColor" />
           <path d="M10 6v8M6 10h8" stroke="var(--bg)" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
-        {open ? <span>새 대화</span> : null}
+        {full ? <span>새 대화</span> : null}
       </button>
-      {open ? (
+      {full ? (
         <nav className="history">
           {groups.map(([label, items]) => (
             <div key={label} className="history-group">

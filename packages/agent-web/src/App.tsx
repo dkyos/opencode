@@ -25,6 +25,19 @@ function useRoute() {
   return [sessionID, go] as const
 }
 
+const MOBILE = "(max-width: 768px)"
+
+function useMedia(query: string): boolean {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const list = window.matchMedia(query)
+    const onChange = () => setMatch(list.matches)
+    list.addEventListener("change", onChange)
+    return () => list.removeEventListener("change", onChange)
+  }, [query])
+  return match
+}
+
 function greeting(): string {
   const hour = new Date().getHours()
   if (hour < 6) return "늦은 시간까지 수고가 많아요"
@@ -35,7 +48,8 @@ function greeting(): string {
 
 export function App() {
   const [sessionID, go] = useRoute()
-  const [sidebar, setSidebar] = useState(() => window.innerWidth > 900)
+  const mobile = useMedia(MOBILE)
+  const [sidebar, setSidebar] = useState(() => !window.matchMedia(MOBILE).matches)
   const { sessions, reload: reloadSessions } = useSessions()
   const conversation = useConversation(sessionID)
   const { models, fallback } = useModels()
@@ -56,6 +70,9 @@ export function App() {
     const el = scroller.current
     if (el && pinned.current) el.scrollTop = el.scrollHeight
   }, [conversation.messages, conversation.permissions])
+
+  // The drawer starts closed on phones and the rail starts open on wide screens.
+  useEffect(() => setSidebar(!mobile), [mobile])
 
   useEffect(() => {
     pinned.current = true
@@ -124,7 +141,7 @@ export function App() {
       onModel={(m) => void chooseModel(m)}
       onSend={send}
       onStop={() => void stop()}
-      autoFocus
+      autoFocus={!mobile}
       placeholder={empty ? "무엇을 도와드릴까요?" : "답장하기…"}
     />
   )
@@ -133,19 +150,38 @@ export function App() {
     <div className="app">
       <Sidebar
         open={sidebar}
+        mobile={mobile}
         sessions={sessions}
         current={sessionID}
         onSelect={(id) => {
           go(id)
-          if (window.innerWidth <= 900) setSidebar(false)
+          if (mobile) setSidebar(false)
         }}
-        onNew={() => go(undefined)}
+        onNew={() => {
+          go(undefined)
+          if (mobile) setSidebar(false)
+        }}
         onToggle={() => setSidebar(!sidebar)}
         onDelete={(id) => void remove(id)}
       />
+      {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
         <header className="topbar">
-          <div className="topbar-title">{session?.title ?? (sessionID ? "대화" : "")}</div>
+          {mobile ? (
+            <button className="icon-btn" onClick={() => setSidebar(true)} title="메뉴" aria-label="메뉴">
+              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
+                <path d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
+          ) : null}
+          <div className="topbar-title">{session?.title ?? (sessionID ? "대화" : mobile ? "Agent" : "")}</div>
+          {mobile ? (
+            <button className="icon-btn" onClick={() => go(undefined)} title="새 대화" aria-label="새 대화">
+              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
+                <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+            </button>
+          ) : null}
         </header>
         {empty ? (
           <section className="welcome">

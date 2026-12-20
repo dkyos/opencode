@@ -13,6 +13,8 @@ type Props = {
   autoFocus?: boolean
 }
 
+const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
+
 export function Composer({ busy, disabled, models, model, onModel, onSend, onStop, placeholder, autoFocus }: Props) {
   const [text, setText] = useState("")
   const area = useRef<HTMLTextAreaElement>(null)
@@ -43,9 +45,10 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
         rows={1}
         value={text}
         placeholder={placeholder ?? "무엇이든 맡겨 보세요"}
+        enterKeyHint={touch ? "enter" : "send"}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch) {
             e.preventDefault()
             void submit()
           }
