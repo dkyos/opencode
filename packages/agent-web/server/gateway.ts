@@ -74,17 +74,35 @@ async function waitForUpstream() {
   }
   throw new Error("opencode serve did not become ready")
 }
+
+// The model catalog loads a few seconds after the server answers; hold requests until it has models
+// (or 30 s pass, e.g. when no provider is configured) so a cold start never shows an empty model list.
+async function waitForModels() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const res = await fetch(`${upstream}/api/model?types=chat`, { headers: { authorization } })
+      if (res.ok) {
+        const body = (await res.json()) as { data?: unknown[] }
+        if (body.data?.length) return body.data.length
+      }
+    } catch {}
+    await Bun.sleep(500)
+  }
+  return 0
+}
 let ready = false
-void waitForUpstream().then(
-  () => {
-    ready = true
-    console.log(`opencode ready on ${upstream} (workspace ${WORKSPACE})`)
-  },
-  (err) => {
-    console.error(String(err))
-    process.exit(1)
-  },
-)
+void waitForUpstream()
+  .then(waitForModels)
+  .then(
+    (models) => {
+      ready = true
+      console.log(`opencode ready on ${upstream} (workspace ${WORKSPACE}, ${models} chat models)`)
+    },
+    (err) => {
+      console.error(String(err))
+      process.exit(1)
+    },
+  )
 
 // ── auth ────────────────────────────────────────────────────────────────────
 const IAP_JWKS = createRemoteJWKSet(new URL("https://www.gstatic.com/iap/verify/public_key-jwk"))

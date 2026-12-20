@@ -59,6 +59,8 @@ steps:
       - --max-instances=1
       - --no-cpu-throttling
       - --cpu-boost
+      # Traffic waits until the gateway reports ready: opencode up and its model catalog loaded.
+      - --startup-probe=httpGet.path=/healthz,initialDelaySeconds=1,periodSeconds=2,timeoutSeconds=2,failureThreshold=60
       - --cpu=2
       - --memory=2Gi
       - --timeout=3600

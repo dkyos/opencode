@@ -185,7 +185,9 @@ export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([])
   const [fallback, setFallback] = useState<ModelRef>()
   useEffect(() => {
-    void (async () => {
+    let stopped = false
+    let attempt = 0
+    const load = async () => {
       try {
         const [list, def, site] = await Promise.all([
           client.model.list({ types: ["chat"] }),
@@ -206,10 +208,22 @@ export function useModels() {
         // Prefer a configured provider over the free "opencode" models that are always listed.
         const first = list.data.find((m) => m.providerID !== "opencode") ?? list.data[0]
         setFallback(configured ? ref(configured) : (d ?? (first ? ref(first) : undefined)))
+        // The server's catalog can still be loading right after a cold start: ask again shortly.
+        if (list.data.length === 0) retry()
       } catch {
         setModels([])
+        retry()
       }
-    })()
+    }
+    const retry = () => {
+      if (stopped || attempt >= 10) return
+      attempt++
+      setTimeout(() => void (stopped || load()), Math.min(5000, 1000 * attempt))
+    }
+    void load()
+    return () => {
+      stopped = true
+    }
   }, [])
   return { models, fallback }
 }
