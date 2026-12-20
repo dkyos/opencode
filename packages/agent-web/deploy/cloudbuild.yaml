@@ -12,6 +12,9 @@ substitutions:
   _RUN_SA: agent-run
   # Comma-separated Google accounts allowed past the gateway. Passed by run.sh from deploy/config.env.
   _ADMIN_EMAILS: ""
+  # Gemini on Vertex AI through the runtime SA's ADC (no API key), same as the other services.
+  _VERTEX_LOCATION: global
+  _DEFAULT_MODEL: google-vertex/gemini-3.8-flash
 
 serviceAccount: projects/$PROJECT_ID/serviceAccounts/app-deployer@$PROJECT_ID.iam.gserviceaccount.com
 
@@ -60,6 +63,5 @@ steps:
       - --memory=2Gi
       - --timeout=3600
       - --concurrency=80
-      - --set-env-vars=ADMIN_EMAILS=${_ADMIN_EMAILS},IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE}
-      # Model provider key (gcp-infra/onboard-service.sh creates the secret; only agent-run can read it).
-      - --set-secrets=ANTHROPIC_API_KEY=agent--ANTHROPIC_API_KEY:latest
+      - --set-env-vars=^;^ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE};GOOGLE_CLOUD_PROJECT=$PROJECT_ID;GOOGLE_VERTEX_LOCATION=${_VERTEX_LOCATION};DEFAULT_MODEL=${_DEFAULT_MODEL}
+      # Other providers: add a secret per key, e.g. --set-secrets=ANTHROPIC_API_KEY=agent--ANTHROPIC_API_KEY:latest

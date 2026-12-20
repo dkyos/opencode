@@ -28,15 +28,16 @@ bun install                 # repository root
 ./run.sh dev                # terminal 2: http://localhost:5173 (Vite proxies /api with the password)
 ```
 
-The model list comes from provider keys in the server's environment (for example `ANTHROPIC_API_KEY`) or
-from opencode's stored credentials.
+The model list comes from the server's environment: `GOOGLE_CLOUD_PROJECT` turns on Gemini on Vertex AI
+through Application Default Credentials (`gcloud auth application-default login` locally, the runtime service
+account on Cloud Run); provider keys such as `ANTHROPIC_API_KEY` add other providers. `DEFAULT_MODEL`
+(`provider/model`) sets the default model.
 
 ## Deploy (Cloud Run)
 
 ```bash
 cp deploy/config.example.env deploy/config.env    # project, ADMIN_EMAILS, IAP OAuth client, subdomain
-deploy/setup-gcp.sh                               # once: runtime SA, secret, Artifact Registry
-gcloud secrets versions add agent--ANTHROPIC_API_KEY --data-file=-   # paste the key, then Ctrl-D
+deploy/setup-gcp.sh                               # once: runtime SA, Vertex AI access, Artifact Registry
 ./run.sh deploy                                   # Cloud Build → Cloud Run "agent"
 deploy/setup-iap-domain.sh                        # once, after the first deploy: IAP + domain mapping
 ```
@@ -47,7 +48,8 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
 | Image | Artifact Registry `<region>-docker.pkg.dev/<project>/agent/web` |
 | Build | `deploy/cloudbuild.yaml` (context: repository root, `.gcloudignore`) using `deploy/Dockerfile` |
 | IAM | `gcp-infra` layout: build as `app-deployer@`, runtime as `agent-run@` |
-| Secrets | `agent--ANTHROPIC_API_KEY` → `ANTHROPIC_API_KEY` |
+| Model | Gemini on Vertex AI via the runtime SA (`roles/aiplatform.user`), default `google-vertex/gemini-3.8-flash`, location `global` |
+| Other providers | add a secret `agent--<NAME>` and a `--set-secrets` line in `deploy/cloudbuild.yaml` |
 
 ### Limits
 

@@ -36,10 +36,20 @@ if (AUTH_DISABLED) console.warn("AUTH_DISABLED=1: IAP verification is off (local
 const password = process.env.OPENCODE_PASSWORD || randomBytes(32).toString("base64url")
 const upstream = `http://127.0.0.1:${OPENCODE_PORT}`
 const authorization = "Basic " + Buffer.from(`opencode:${password}`).toString("base64")
+// DEFAULT_MODEL ("provider/model", e.g. google-vertex/gemini-3.8-flash) becomes the server's default model,
+// unless OPENCODE_CONFIG_CONTENT is already set.
+const DEFAULT_MODEL = process.env.DEFAULT_MODEL ?? ""
+const configContent =
+  process.env.OPENCODE_CONFIG_CONTENT ?? (DEFAULT_MODEL ? JSON.stringify({ model: DEFAULT_MODEL }) : undefined)
 
 const child = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
   cwd: WORKSPACE,
-  env: { ...process.env, OPENCODE_PASSWORD: password, OPENCODE_SERVER_PASSWORD: undefined },
+  env: {
+    ...process.env,
+    OPENCODE_PASSWORD: password,
+    OPENCODE_SERVER_PASSWORD: undefined,
+    OPENCODE_CONFIG_CONTENT: configContent,
+  },
   stdout: "inherit",
   stderr: "inherit",
 })
@@ -161,6 +171,7 @@ Bun.serve({
     if (url.pathname === "/healthz") return new Response(ready ? "ok" : "starting", { status: ready ? 200 : 503 })
     if (!(await allowed(req))) return new Response("Forbidden", { status: 403 })
     const p = url.pathname
+    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null })
     if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)
     if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 })
     return staticFile(p)

@@ -178,19 +178,33 @@ function appendDelta(
   return next
 }
 
+type SiteConfig = { defaultModel?: string | null }
+
 export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([])
   const [fallback, setFallback] = useState<ModelRef>()
   useEffect(() => {
     void (async () => {
       try {
-        const [list, def] = await Promise.all([
+        const [list, def, site] = await Promise.all([
           client.model.list({ types: ["chat"] }),
           client.model.default().catch(() => ({ data: null })),
+          // The gateway's DEFAULT_MODEL ("provider/model"); absent under the Vite dev server.
+          fetch("/agent.json")
+            .then((r): Promise<SiteConfig> => (r.ok ? r.json() : Promise.resolve({})))
+            .catch((): SiteConfig => ({})),
         ])
         setModels(list.data)
+        const ref = (m: ModelInfo): ModelRef => ({ id: m.id, providerID: m.providerID })
+        const wanted = site.defaultModel ?? ""
+        const slash = wanted.indexOf("/")
+        const configured = list.data.find(
+          (m) => slash > 0 && m.providerID === wanted.slice(0, slash) && m.id === wanted.slice(slash + 1),
+        )
         const d = (def as { data: ModelRef | null }).data
-        setFallback(d ?? (list.data[0] ? { id: list.data[0].id, providerID: list.data[0].providerID } : undefined))
+        // Prefer a configured provider over the free "opencode" models that are always listed.
+        const first = list.data.find((m) => m.providerID !== "opencode") ?? list.data[0]
+        setFallback(configured ? ref(configured) : (d ?? (first ? ref(first) : undefined)))
       } catch {
         setModels([])
       }

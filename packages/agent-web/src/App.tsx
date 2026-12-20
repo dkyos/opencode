@@ -159,7 +159,7 @@ export function App() {
               {composer}
               {error ? <div className="error-box">{error}</div> : null}
               {models.length === 0 ? (
-                <p className="hint">사용할 모델이 없습니다. 서버에 모델 제공자 API 키(예: ANTHROPIC_API_KEY)를 설정하세요.</p>
+                <p className="hint">사용할 모델이 없습니다. 서버에 GOOGLE_CLOUD_PROJECT(Vertex AI) 또는 모델 제공자 API 키를 설정하세요.</p>
               ) : null}
             </div>
           </section>
