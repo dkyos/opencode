@@ -14,10 +14,21 @@
   --ok: #3f7a4f;
   --warn: #b07a1e;
   --shadow: 0 1px 2px rgba(40, 35, 20, 0.04), 0 6px 24px rgba(40, 35, 20, 0.06);
-  --font-sans: ui-sans-serif, -apple-system, "Segoe UI", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  --font-serif: "Iowan Old Style", "Charter", "Georgia", "Nanum Myeongjo", "Apple SD Gothic Neo", serif;
+  /* Free stand-ins for the products' own fonts: Pretendard (Inter-based Latin, Korean) for sans, Source Serif 4 for
+     Latin serif with Hangul falling back to Pretendard. */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-serif: "Source Serif 4 Variable", "Pretendard Variable", Georgia, "Apple SD Gothic Neo", serif;
+  /* Claude style (default): serif replies and headings. ChatGPT style: sans everywhere. */
+  --font-reply: var(--font-serif);
+  --font-display: var(--font-serif);
+  --reply-size: 16.5px;
   --font-mono: ui-monospace, "D2Coding", "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
+}
+:root[data-font="chatgpt"] {
+  --font-reply: var(--font-sans);
+  --font-display: var(--font-sans);
+  --reply-size: 16px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -103,7 +114,7 @@ button:disabled {
   padding: 0 2px;
 }
 .brand {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -406,8 +417,8 @@ button:disabled {
 
 /* Markdown */
 .markdown {
-  font-family: var(--font-serif);
-  font-size: 16.5px;
+  font-family: var(--font-reply);
+  font-size: var(--reply-size);
   line-height: 1.7;
   word-break: break-word;
 }
@@ -856,7 +867,7 @@ button:disabled {
   gap: 18px;
 }
 .welcome-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-weight: 400;
   font-size: clamp(28px, 4vw, 40px);
   letter-spacing: -0.01em;
@@ -890,6 +901,140 @@ button:disabled {
 .topbar-files.on {
   background: var(--surface-muted);
   color: var(--text);
+}
+
+.new-chat.secondary {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.tool-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.tool-toggle.on {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(20, 18, 12, 0.4);
+}
+.modal {
+  width: min(560px, 100%);
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 16px 20px 20px;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.modal-note {
+  color: var(--text-muted);
+  font-size: 13.5px;
+  margin: 6px 0 12px;
+}
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.connector-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.connector-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.connector-list li + li {
+  border-top: 1px solid var(--border);
+}
+.connector-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  font-size: 14px;
+}
+.connector-name small {
+  font-weight: 400;
+  color: var(--text-faint);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.btn.danger {
+  color: var(--danger);
+}
+.connector-form h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.connector-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.connector-form input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.connector-form input:focus {
+  border-color: var(--accent);
+}
+
+.font-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+.font-switch .segmented {
+  margin: 0;
 }
 
 /* Code blocks */

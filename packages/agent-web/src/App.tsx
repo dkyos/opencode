@@ -4,6 +4,8 @@ import { client, errorText } from "./api"
 import { exportSession } from "./exporting"
 import { ArtifactContext, relativeTo, type Artifact } from "./artifacts"
 import { ArtifactPanel } from "./components/ArtifactPanel"
+import { Connectors } from "./components/Connectors"
+import { applyFont, savedFont, type FontStyle } from "./font"
 import { useConversation, useModels, useSessions } from "./store"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment } from "./components/Composer"
@@ -65,6 +67,17 @@ export function App() {
   const [panel, setPanel] = useState<{ artifact?: Artifact } | undefined>()
   const session = sessions.find((s) => s.id === sessionID)
   const directory = session?.location.directory
+  const [connectors, setConnectors] = useState(false)
+  const [font, setFont] = useState<FontStyle>(savedFont)
+  const chooseFont = (style: FontStyle) => {
+    applyFont(style)
+    setFont(style)
+  }
+  // Web search is on unless the session denies the websearch tool; a new chat keeps the choice until it exists.
+  const [searchDraft, setSearchDraft] = useState(true)
+  const searchOn = session
+    ? !(session.permissions ?? []).some((rule) => rule.action === "websearch" && rule.effect === "deny")
+    : searchDraft
   const openArtifact = useCallback(
     (artifact?: Artifact) => {
       setPanel({ artifact: artifact?.path ? { ...artifact, path: relativeTo(directory, artifact.path) } : artifact })
@@ -103,6 +116,24 @@ export function App() {
     })
   }
 
+  async function setSearch(id: string, on: boolean, current: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }>) {
+    const rest = current.filter((rule) => rule.action !== "websearch")
+    await client.session.update({
+      sessionID: id,
+      permissions: on ? rest : [...rest, { action: "websearch", resource: "*", effect: "deny" }],
+    })
+  }
+
+  async function toggleSearch() {
+    if (!session) return setSearchDraft(!searchDraft)
+    try {
+      await setSearch(session.id, !searchOn, session.permissions ?? [])
+      void reloadSessions()
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }
+
   async function send(text: string, files: Attachment[]) {
     setError(undefined)
     try {
@@ -110,6 +141,7 @@ export function App() {
       if (!id) {
         const created = await client.session.create({ model: activeModel })
         id = created.id
+        if (!searchDraft) await setSearch(id, false, created.permissions ?? [])
         go(id)
         void reloadSessions()
       }
@@ -202,6 +234,20 @@ export function App() {
       onSend={send}
       onStop={() => void stop()}
       autoFocus={!mobile}
+      tools={
+        <button
+          className={`tool-toggle${searchOn ? " on" : ""}`}
+          onClick={() => void toggleSearch()}
+          title={searchOn ? "웹 검색 켜짐" : "웹 검색 꺼짐"}
+          aria-pressed={searchOn}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+            <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.3" />
+            <path d="M2 8h12M8 2c2 2.2 2 9.8 0 12M8 2c-2 2.2-2 9.8 0 12" fill="none" stroke="currentColor" strokeWidth="1.3" />
+          </svg>
+          <span>웹 검색</span>
+        </button>
+      }
       placeholder={empty ? "무엇을 도와드릴까요?" : "답장하기…"}
     />
   )
@@ -226,7 +272,29 @@ export function App() {
         onDelete={(id) => void remove(id)}
         onRename={(id, title) => void rename(id, title)}
         onExport={(id, title) => void exportSession(id, title).catch((err) => setError(errorText(err)))}
+        extra={
+          <>
+          <button className="new-chat secondary" onClick={() => setConnectors(true)} title="커넥터">
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+              <path d="M8 12l4-4M7 9.5L5.2 11.3a2.5 2.5 0 003.5 3.5L10.5 13M13 10.5l1.8-1.8a2.5 2.5 0 00-3.5-3.5L9.5 7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+            <span>커넥터</span>
+          </button>
+          <div className="font-switch">
+            <span>글꼴</span>
+            <div className="segmented" role="group" aria-label="글꼴">
+              <button className={font === "claude" ? "on" : ""} onClick={() => chooseFont("claude")} aria-pressed={font === "claude"}>
+                Claude
+              </button>
+              <button className={font === "chatgpt" ? "on" : ""} onClick={() => chooseFont("chatgpt")} aria-pressed={font === "chatgpt"}>
+                ChatGPT
+              </button>
+            </div>
+          </div>
+          </>
+        }
       />
+      {connectors ? <Connectors onClose={() => setConnectors(false)} /> : null}
       {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
         <header className="topbar">
