@@ -52,6 +52,30 @@ const configContent =
 
 // Saved workspace and sessions must be in place before opencode opens its database.
 await State.restore(WORKSPACE)
+await writeGlobalInstructions()
+
+/**
+ * Global AGENTS.md, read by every session: the reply language (AGENT_LANGUAGE, default Korean). A file without the
+ * marker line was written by someone else and is left alone.
+ */
+async function writeGlobalInstructions() {
+  const language = process.env.AGENT_LANGUAGE ?? "Korean"
+  if (!language) return
+  const configHome = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "/tmp", ".config")
+  const target = join(configHome, "opencode", "AGENTS.md")
+  const marker = "<!-- written by agent-web gateway -->"
+  const file = Bun.file(target)
+  if ((await file.exists()) && !(await file.text()).includes(marker)) return
+  await Bun.write(
+    target,
+    [
+      marker,
+      `Reply to the user in ${language}, whatever language the files, tools or web pages you read are in, unless the user asks for another language.`,
+      "Keep code, identifiers, commands and file paths as they are.",
+      "",
+    ].join("\n"),
+  )
+}
 
 const child = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
   cwd: WORKSPACE,
