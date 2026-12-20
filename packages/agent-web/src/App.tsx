@@ -274,7 +274,10 @@ export function App() {
         onExport={(id, title) => void exportSession(id, title).catch((err) => setError(errorText(err)))}
         extra={
           <>
-          <button className="new-chat secondary" onClick={() => setConnectors(true)} title="커넥터">
+          <button className="new-chat secondary" onClick={() => {
+              setConnectors(true)
+              if (mobile) setSidebar(false)
+            }} title="커넥터">
             <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
               <path d="M8 12l4-4M7 9.5L5.2 11.3a2.5 2.5 0 003.5 3.5L10.5 13M13 10.5l1.8-1.8a2.5 2.5 0 00-3.5-3.5L9.5 7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
