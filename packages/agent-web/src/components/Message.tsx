@@ -6,6 +6,7 @@ import type {
   SessionMessageUser,
 } from "@opencode/client"
 import { Markdown } from "./Markdown"
+import { basename, languageOf, useOpenArtifact } from "../artifacts"
 
 export type MessageActions = {
   /** False while a turn runs: editing or regenerating then would race the agent. */
@@ -240,8 +241,19 @@ function toolOutput(tool: SessionMessageAssistantTool): string {
     .join("\n")
 }
 
+const FILE_TOOLS = new Set(["write", "edit", "apply_patch", "patch", "read"])
+
+function toolPath(tool: SessionMessageAssistantTool): string | undefined {
+  if (!FILE_TOOLS.has(tool.name) || tool.state.status === "streaming") return undefined
+  const input = tool.state.input as Record<string, unknown>
+  const path = input.path ?? input.filePath
+  return typeof path === "string" && path ? path : undefined
+}
+
 function ToolCard({ tool }: { tool: SessionMessageAssistantTool }) {
   const [open, setOpen] = useState(false)
+  const openArtifact = useOpenArtifact()
+  const path = tool.state.status === "completed" ? toolPath(tool) : undefined
   const status = tool.state.status
   const label = TOOL_LABELS[tool.name] ?? tool.name
   const summary = toolSummary(tool)
@@ -254,6 +266,14 @@ function ToolCard({ tool }: { tool: SessionMessageAssistantTool }) {
         {summary ? <span className="tool-summary">{summary}</span> : null}
         <Chevron open={open} />
       </button>
+      {path ? (
+        <button
+          className="tool-open"
+          onClick={() => openArtifact({ id: `file:${path}`, title: basename(path), path, language: languageOf(path) })}
+        >
+          {basename(path)} 열기
+        </button>
+      ) : null}
       {open ? (
         <div className="tool-body">
           {status !== "streaming" ? (

@@ -270,6 +270,10 @@ button:disabled {
   padding: 0 20px;
 }
 .topbar-title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  padding-left: 34px;
   font-size: 14px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -883,6 +887,206 @@ button:disabled {
   }
 }
 
+.topbar-files.on {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+/* Code blocks */
+.markdown .code-block {
+  margin: 0 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.markdown .code-block pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 12px;
+  background: var(--surface-muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.code-head span {
+  flex: 1;
+}
+.code-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.code-btn:hover {
+  background: var(--border);
+  color: var(--text);
+}
+.code-btn[data-act="open"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.tool-open {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tool-open:hover {
+  background: var(--surface-muted);
+}
+
+/* Artifact side panel */
+.artifact-panel {
+  flex: none;
+  width: min(48vw, 760px);
+  min-width: 360px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.artifact-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 52px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.artifact-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.artifact-title span {
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artifact-title small {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  margin-right: 4px;
+}
+.segmented button {
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.segmented button.on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.artifact-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.artifact-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+.artifact-code {
+  margin: 0;
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+  tab-size: 2;
+}
+.artifact-doc {
+  padding: 20px 24px;
+}
+.artifact-image {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: repeating-conic-gradient(var(--surface-muted) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.artifact-image img {
+  max-width: 100%;
+  max-height: 100%;
+}
+.artifact-body .error-box {
+  margin: 12px;
+}
+.files {
+  padding: 8px 6px;
+}
+.files-path {
+  padding: 4px 8px 8px;
+  font-size: 13px;
+  color: var(--text-faint);
+}
+.link {
+  color: var(--accent);
+  font-size: 13px;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.files-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.files-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-family: var(--font-mono);
+}
+.files-list button:hover {
+  background: var(--surface-muted);
+}
+.file-icon {
+  width: 18px;
+  text-align: center;
+  font-family: var(--font-sans);
+}
+.files-empty {
+  padding: 16px;
+  color: var(--text-faint);
+  font-size: 13.5px;
+}
+
 /* Phones and narrow windows: drawer sidebar, compact spacing, safe areas. */
 @media (max-width: 768px) {
   body {
@@ -926,8 +1130,19 @@ button:disabled {
   .topbar-title {
     flex: 1;
     text-align: center;
+    padding-left: 0;
     font-weight: 600;
     color: var(--text);
+  }
+  .artifact-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    width: auto;
+    min-width: 0;
+    border-left: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
   }
   .scroller {
     scrollbar-gutter: auto;

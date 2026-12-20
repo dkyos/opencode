@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ModelRef, SessionMessageAssistant, SessionMessageUser } from "@opencode/client"
 import { client, errorText } from "./api"
 import { exportSession } from "./exporting"
+import { ArtifactContext, relativeTo, type Artifact } from "./artifacts"
+import { ArtifactPanel } from "./components/ArtifactPanel"
 import { useConversation, useModels, useSessions } from "./store"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment } from "./components/Composer"
@@ -59,7 +61,17 @@ export function App() {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
+  // Side panel: closed, the workspace file list (no artifact), or one artifact.
+  const [panel, setPanel] = useState<{ artifact?: Artifact } | undefined>()
   const session = sessions.find((s) => s.id === sessionID)
+  const directory = session?.location.directory
+  const openArtifact = useCallback(
+    (artifact?: Artifact) => {
+      setPanel({ artifact: artifact?.path ? { ...artifact, path: relativeTo(directory, artifact.path) } : artifact })
+      if (mobile) setSidebar(false)
+    },
+    [directory, mobile],
+  )
   const activeModel = session?.model ?? model ?? fallback
 
   useEffect(() => {
@@ -78,6 +90,7 @@ export function App() {
   useEffect(() => {
     pinned.current = true
     setError(undefined)
+    setPanel((current) => (current?.artifact && !current.artifact.path ? undefined : current))
   }, [sessionID])
 
   async function prompt(id: string, text: string, files: ReadonlyArray<{ uri: string; name?: string }>) {
@@ -194,7 +207,8 @@ export function App() {
   )
 
   return (
-    <div className="app">
+    <ArtifactContext.Provider value={openArtifact}>
+    <div className={`app${panel ? " with-panel" : ""}`}>
       <Sidebar
         open={sidebar}
         mobile={mobile}
@@ -224,6 +238,16 @@ export function App() {
             </button>
           ) : null}
           <div className="topbar-title">{session?.title ?? (sessionID ? "대화" : mobile ? "Agent" : "")}</div>
+          <button
+            className={`icon-btn topbar-files${panel ? " on" : ""}`}
+            onClick={() => (panel ? setPanel(undefined) : openArtifact())}
+            title="작업 파일"
+            aria-label="작업 파일"
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+              <path d="M3 5.5A1.5 1.5 0 014.5 4H8l1.5 2h6A1.5 1.5 0 0117 7.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+            </svg>
+          </button>
           {mobile ? (
             <button className="icon-btn" onClick={() => go(undefined)} title="새 대화" aria-label="새 대화">
               <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
@@ -286,6 +310,15 @@ export function App() {
           </>
         )}
       </main>
+      {panel ? (
+        <ArtifactPanel
+          artifact={panel.artifact}
+          directory={directory}
+          onOpen={(artifact) => openArtifact(artifact)}
+          onClose={() => setPanel(undefined)}
+        />
+      ) : null}
     </div>
+    </ArtifactContext.Provider>
   )
 }

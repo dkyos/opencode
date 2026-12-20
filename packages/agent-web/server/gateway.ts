@@ -9,6 +9,7 @@
  * - Owns the opencode server password: it is random per process and never reaches the browser.
  * - Serves the built web UI (STATIC_DIR) with an SPA fallback, and streams /api responses (SSE).
  */
+import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { randomBytes } from "node:crypto"
 import { existsSync, statSync } from "node:fs"
@@ -133,8 +134,17 @@ async function allowed(req: Request): Promise<boolean> {
 // ── proxy ───────────────────────────────────────────────────────────────────
 const HOP = ["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-authorization", "te", "trailer"]
 
+// Browsers label every request with its initiator. The IAP cookie rides along on any request to this host, and the
+// gateway adds the server credential, so writes from another site (or a sandboxed preview frame) must be refused.
+function crossSite(req: Request) {
+  if (req.method === "GET" || req.method === "HEAD") return false
+  const site = req.headers.get("sec-fetch-site")
+  return site !== null && site !== "same-origin" && site !== "none"
+}
+
 async function proxy(req: Request, url: URL): Promise<Response> {
   if (!ready) return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
+  if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
   const headers = new Headers(req.headers)
   for (const name of HOP) headers.delete(name)
   headers.delete("cookie") // IAP session cookies stay at the edge
@@ -166,7 +176,7 @@ async function proxy(req: Request, url: URL): Promise<Response> {
 // ── static UI ───────────────────────────────────────────────────────────────
 const SECURITY_HEADERS = {
   "content-security-policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
 }
@@ -194,6 +204,7 @@ Bun.serve({
     if (url.pathname === "/healthz") return new Response(ready ? "ok" : "starting", { status: ready ? 200 : 503 })
     if (!(await allowed(req))) return new Response("Forbidden", { status: 403 })
     const p = url.pathname
+    if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
     if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null })
     if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)
     if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 })
