@@ -1,23 +1,56 @@
 import { useEffect, useRef, useState } from "react"
 import type { ModelInfo, ModelRef } from "@opencode/client"
 
+/** A file picked, pasted or dropped into the composer, sent to the server as a data URL. */
+export type Attachment = { id: string; name: string; mime: string; uri: string; size: number }
+
+/** The server rejects attachments over 20 MiB. */
+const MAX_BYTES = 20 * 1024 * 1024
+
+const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
+
 type Props = {
   busy: boolean
   disabled?: boolean
   models: ModelInfo[]
   model?: ModelRef
   onModel: (model: ModelRef) => void
-  onSend: (text: string) => Promise<void> | void
+  onSend: (text: string, files: Attachment[]) => Promise<void> | void
   onStop: () => void
   placeholder?: string
   autoFocus?: boolean
+  tools?: React.ReactNode
 }
 
-const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
+function readFile(file: File): Promise<Attachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () =>
+      resolve({
+        id: crypto.randomUUID(),
+        name: file.name || "붙여넣은 파일",
+        mime: file.type || "application/octet-stream",
+        uri: String(reader.result),
+        size: file.size,
+      })
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
 
-export function Composer({ busy, disabled, models, model, onModel, onSend, onStop, placeholder, autoFocus }: Props) {
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+export function Composer({ busy, disabled, models, model, onModel, onSend, onStop, placeholder, autoFocus, tools }: Props) {
   const [text, setText] = useState("")
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [notice, setNotice] = useState<string>()
+  const [dragging, setDragging] = useState(false)
   const area = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const el = area.current
@@ -30,16 +63,67 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
     if (autoFocus) area.current?.focus()
   }, [autoFocus])
 
+  async function add(list: FileList | File[]) {
+    const items = Array.from(list)
+    const tooBig = items.filter((file) => file.size > MAX_BYTES)
+    setNotice(tooBig.length ? `20MB를 넘는 파일은 첨부할 수 없습니다: ${tooBig.map((f) => f.name).join(", ")}` : undefined)
+    const read = await Promise.all(items.filter((file) => file.size <= MAX_BYTES).map(readFile))
+    setFiles((prev) => [...prev, ...read])
+  }
+
   async function submit() {
     const value = text.trim()
-    if (!value || busy || disabled) return
+    if ((!value && files.length === 0) || busy || disabled) return
+    const sending = files
     setText("")
-    await onSend(value)
+    setFiles([])
+    setNotice(undefined)
+    await onSend(value, sending)
   }
 
   const key = model ? `${model.providerID}/${model.id}` : ""
+  const canSend = (text.trim().length > 0 || files.length > 0) && !disabled
   return (
-    <div className="composer">
+    <div
+      className={`composer${dragging ? " dragging" : ""}`}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        setDragging(false)
+        void add(e.dataTransfer.files)
+      }}
+    >
+      {files.length ? (
+        <div className="composer-files">
+          {files.map((file) => (
+            <div key={file.id} className="file-card" title={file.name}>
+              {file.mime.startsWith("image/") ? (
+                <img src={file.uri} alt="" />
+              ) : (
+                <span className="file-ext">{file.name.split(".").pop()?.slice(0, 4).toUpperCase() || "FILE"}</span>
+              )}
+              <span className="file-meta">
+                <span className="file-name">{file.name}</span>
+                <span className="file-size">{formatSize(file.size)}</span>
+              </span>
+              <button
+                className="file-remove"
+                onClick={() => setFiles((prev) => prev.filter((f) => f.id !== file.id))}
+                aria-label="첨부 제거"
+                title="첨부 제거"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
       <textarea
         ref={area}
         rows={1}
@@ -47,6 +131,12 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
         placeholder={placeholder ?? "무엇이든 맡겨 보세요"}
         enterKeyHint={touch ? "enter" : "send"}
         onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => {
+          if (e.clipboardData.files.length) {
+            e.preventDefault()
+            void add(e.clipboardData.files)
+          }
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch) {
             e.preventDefault()
@@ -54,7 +144,31 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
           }
         }}
       />
+      {notice ? <div className="composer-notice">{notice}</div> : null}
       <div className="composer-bar">
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) void add(e.target.files)
+            e.target.value = ""
+          }}
+        />
+        <button className="icon-btn" onClick={() => picker.current?.click()} title="파일 첨부" aria-label="파일 첨부">
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+            <path
+              d="M15.5 9.5l-5.8 5.8a3.5 3.5 0 01-5-5L10.6 4.4a2.3 2.3 0 013.3 3.3L8 13.6a1.2 1.2 0 01-1.7-1.7l5.4-5.4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        {tools}
+        <span className="spacer" />
         <select
           className="model-select"
           value={key}
@@ -64,7 +178,7 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
           }}
           title="모델"
         >
-          {models.length === 0 ? <option value="">모델 없음 (API 키 필요)</option> : null}
+          {models.length === 0 ? <option value="">모델 없음</option> : null}
           {models.map((m) => (
             <option key={`${m.providerID}/${m.id}`} value={`${m.providerID}/${m.id}`}>
               {m.name}
@@ -78,7 +192,7 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
             </svg>
           </button>
         ) : (
-          <button className="send" onClick={() => void submit()} disabled={!text.trim() || disabled} title="보내기" aria-label="보내기">
+          <button className="send" onClick={() => void submit()} disabled={!canSend} title="보내기" aria-label="보내기">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
               <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
             </svg>

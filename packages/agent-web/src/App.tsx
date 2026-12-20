@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import type { ModelRef } from "@opencode/client"
+import type { ModelRef, SessionMessageAssistant, SessionMessageUser } from "@opencode/client"
 import { client, errorText } from "./api"
+import { exportSession } from "./exporting"
 import { useConversation, useModels, useSessions } from "./store"
 import { Sidebar } from "./components/Sidebar"
-import { Composer } from "./components/Composer"
-import { MessageView, Thinking } from "./components/Message"
+import { Composer, type Attachment } from "./components/Composer"
+import { MessageView, Thinking, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
 function readRoute(): string | undefined {
@@ -79,7 +80,17 @@ export function App() {
     setError(undefined)
   }, [sessionID])
 
-  async function send(text: string) {
+  async function prompt(id: string, text: string, files: ReadonlyArray<{ uri: string; name?: string }>) {
+    pinned.current = true
+    conversation.setBusy(true)
+    await client.session.prompt({
+      sessionID: id,
+      text,
+      files: files.length ? files.map((file) => ({ uri: file.uri, name: file.name })) : undefined,
+    })
+  }
+
+  async function send(text: string, files: Attachment[]) {
     setError(undefined)
     try {
       let id = sessionID
@@ -89,11 +100,46 @@ export function App() {
         go(id)
         void reloadSessions()
       }
-      pinned.current = true
-      conversation.setBusy(true)
-      await client.session.prompt({ sessionID: id, text })
+      await prompt(id, text, files)
     } catch (err) {
       conversation.setBusy(false)
+      setError(errorText(err))
+    }
+  }
+
+  /** Drops `from` and everything after it (files the agent changed stay as they are), then asks again. */
+  async function rewind(from: SessionMessageUser, text: string) {
+    if (!sessionID) return
+    setError(undefined)
+    try {
+      await client.session.revert.stage({ sessionID, messageID: from.id, files: false })
+      await client.session.revert.commit({ sessionID })
+      const files = (from.files ?? []).map((file) => ({ uri: `data:${file.mime};base64,${file.data}`, name: file.name }))
+      await prompt(sessionID, text, files)
+    } catch (err) {
+      conversation.setBusy(false)
+      setError(errorText(err))
+    }
+  }
+
+  const actions: MessageActions = {
+    enabled: !conversation.busy,
+    onEdit: (message, text) => void rewind(message, text),
+    onRetry: (message: SessionMessageAssistant) => {
+      const index = conversation.messages.findIndex((m) => m.id === message.id)
+      const asked = conversation.messages
+        .slice(0, index)
+        .reverse()
+        .find((m): m is SessionMessageUser => m.type === "user")
+      if (asked) void rewind(asked, asked.text)
+    },
+  }
+
+  async function rename(id: string, title: string) {
+    try {
+      await client.session.update({ sessionID: id, title })
+      void reloadSessions()
+    } catch (err) {
       setError(errorText(err))
     }
   }
@@ -131,6 +177,7 @@ export function App() {
   const visible = conversation.messages.filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction")
   const last = visible[visible.length - 1]
   const waiting = conversation.busy && (!last || last.type === "user")
+  const lastAssistant = [...visible].reverse().find((m) => m.type === "assistant")
   const empty = !sessionID
 
   const composer = (
@@ -163,6 +210,8 @@ export function App() {
         }}
         onToggle={() => setSidebar(!sidebar)}
         onDelete={(id) => void remove(id)}
+        onRename={(id, title) => void rename(id, title)}
+        onExport={(id, title) => void exportSession(id, title).catch((err) => setError(errorText(err)))}
       />
       {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
@@ -211,7 +260,13 @@ export function App() {
             >
               <div className="thread">
                 {visible.map((message) => (
-                  <MessageView key={message.id} message={message} live={conversation.busy && message === last} />
+                  <MessageView
+                    key={message.id}
+                    message={message}
+                    live={conversation.busy && message === last}
+                    last={message === lastAssistant}
+                    actions={actions}
+                  />
                 ))}
                 {waiting ? (
                   <div className="row assistant">

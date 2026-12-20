@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react"
 import type { SessionInfo } from "@opencode/client"
 
 type Props = {
@@ -9,6 +10,9 @@ type Props = {
   onNew: () => void
   onToggle: () => void
   onDelete: (id: string) => void
+  onRename: (id: string, title: string) => void
+  onExport: (id: string, title: string) => void
+  extra?: React.ReactNode
 }
 
 function group(time: number): string {
@@ -21,9 +25,114 @@ function group(time: number): string {
   return "이전"
 }
 
-export function Sidebar({ open, mobile, sessions, current, onSelect, onNew, onToggle, onDelete }: Props) {
+function Item({
+  session,
+  active,
+  onSelect,
+  onDelete,
+  onRename,
+  onExport,
+}: {
+  session: SessionInfo
+  active: boolean
+  onSelect: () => void
+  onDelete: () => void
+  onRename: (title: string) => void
+  onExport: () => void
+}) {
+  const [menu, setMenu] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [draft, setDraft] = useState(session.title ?? "")
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setMenu(false)
+    }
+    document.addEventListener("mousedown", close)
+    return () => document.removeEventListener("mousedown", close)
+  }, [menu])
+
+  if (renaming)
+    return (
+      <form
+        className="history-item active"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setRenaming(false)
+          if (draft.trim() && draft.trim() !== session.title) onRename(draft.trim())
+        }}
+      >
+        <input
+          className="rename-input"
+          value={draft}
+          autoFocus
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => setRenaming(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setRenaming(false)
+          }}
+        />
+      </form>
+    )
+
+  return (
+    <div ref={ref} className={`history-item ${active ? "active" : ""}`}>
+      <button className="history-title" onClick={onSelect} title={session.title}>
+        {session.title || "새 대화"}
+      </button>
+      <button className="history-more" title="더 보기" aria-label="더 보기" onClick={() => setMenu(!menu)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+          <circle cx="3.5" cy="8" r="1.2" fill="currentColor" />
+          <circle cx="8" cy="8" r="1.2" fill="currentColor" />
+          <circle cx="12.5" cy="8" r="1.2" fill="currentColor" />
+        </svg>
+      </button>
+      {menu ? (
+        <div className="menu" role="menu">
+          <button
+            role="menuitem"
+            onClick={() => {
+              setMenu(false)
+              setDraft(session.title ?? "")
+              setRenaming(true)
+            }}
+          >
+            이름 변경
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setMenu(false)
+              onExport()
+            }}
+          >
+            내보내기 (Markdown)
+          </button>
+          <button
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              setMenu(false)
+              if (confirm("이 대화를 삭제할까요?")) onDelete()
+            }}
+          >
+            삭제
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function Sidebar(props: Props) {
+  const { open, mobile, sessions, current, onSelect, onNew, onToggle } = props
+  const [query, setQuery] = useState("")
+  const needle = query.trim().toLowerCase()
+  const shown = needle ? sessions.filter((s) => (s.title || "새 대화").toLowerCase().includes(needle)) : sessions
   const groups: Array<[string, SessionInfo[]]> = []
-  for (const session of sessions) {
+  for (const session of shown) {
     const label = group(session.time.updated)
     const last = groups[groups.length - 1]
     if (last && last[0] === label) last[1].push(session)
@@ -50,32 +159,37 @@ export function Sidebar({ open, mobile, sessions, current, onSelect, onNew, onTo
         </svg>
         {full ? <span>새 대화</span> : null}
       </button>
+      {full ? props.extra : null}
       {full ? (
-        <nav className="history">
-          {groups.map(([label, items]) => (
-            <div key={label} className="history-group">
-              <div className="history-label">{label}</div>
-              {items.map((session) => (
-                <div key={session.id} className={`history-item ${session.id === current ? "active" : ""}`}>
-                  <button className="history-title" onClick={() => onSelect(session.id)} title={session.title}>
-                    {session.title || "새 대화"}
-                  </button>
-                  <button
-                    className="history-delete"
-                    title="삭제"
-                    aria-label="삭제"
-                    onClick={() => {
-                      if (confirm("이 대화를 삭제할까요?")) onDelete(session.id)
-                    }}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          ))}
-          {sessions.length === 0 ? <div className="history-empty">아직 대화가 없습니다</div> : null}
-        </nav>
+        <>
+          <div className="search">
+            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
+              <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="대화 검색" aria-label="대화 검색" />
+          </div>
+          <nav className="history">
+            {groups.map(([label, items]) => (
+              <div key={label} className="history-group">
+                <div className="history-label">{label}</div>
+                {items.map((session) => (
+                  <Item
+                    key={session.id}
+                    session={session}
+                    active={session.id === current}
+                    onSelect={() => onSelect(session.id)}
+                    onDelete={() => props.onDelete(session.id)}
+                    onRename={(title) => props.onRename(session.id, title)}
+                    onExport={() => props.onExport(session.id, session.title ?? "")}
+                  />
+                ))}
+              </div>
+            ))}
+            {sessions.length === 0 ? <div className="history-empty">아직 대화가 없습니다</div> : null}
+            {sessions.length > 0 && shown.length === 0 ? <div className="history-empty">검색 결과가 없습니다</div> : null}
+          </nav>
+        </>
       ) : null}
     </aside>
   )
