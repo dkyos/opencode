@@ -87,14 +87,15 @@ export function useConversation(sessionID: string | undefined) {
     if (!id) return
     try {
       const [messages, permissions, session] = await Promise.all([
-        client.message.list({ sessionID: id, limit: 500, order: "asc" }),
+        // The API caps a page at 200: take the newest page and show it oldest first.
+        client.message.list({ sessionID: id, limit: 200, order: "desc" }),
         client.permission.list({ sessionID: id }).catch(() => [] as PermissionRequest[]),
         client.session.get({ sessionID: id }),
       ])
       if (current.current !== id) return
       const busy = Boolean(session.time.busy && (!session.time.idle || session.time.busy > session.time.idle))
       setState((prev) => ({
-        messages: messages.data,
+        messages: [...messages.data].reverse(),
         permissions: [...permissions],
         busy: prev.busy || busy,
         error: undefined,
