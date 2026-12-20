@@ -746,6 +746,8 @@ button:disabled {
   margin: 0 auto;
 }
 .composer {
+  min-width: 0;
+  max-width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -773,6 +775,7 @@ button:disabled {
   color: var(--text-faint);
 }
 .composer-bar {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -904,11 +907,14 @@ button:disabled {
 .welcome {
   flex: 1;
   display: grid;
+  /* A fixed track: an auto one grows to the composer's min-content (the longest model name) on some browsers. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 0 24px 12vh;
 }
 .welcome-inner {
   width: 100%;
+  min-width: 0;
   max-width: 680px;
   display: flex;
   flex-direction: column;
@@ -1699,10 +1705,18 @@ button:disabled {
   .composer textarea {
     max-height: 40vh;
   }
+  /* A zero basis so the picker never asks for its longest option's width; it takes the room left and ellipsizes. */
   .model-select {
     max-width: none;
+    width: 0;
+    flex: 1 1 0 !important;
     font-size: 13px;
     padding: 4px 6px;
+    text-align: right;
+    text-align-last: right;
+  }
+  .composer-bar .spacer {
+    display: none;
   }
   /* Phones: tool toggles shrink to icons, as in the Claude app. */
   .tool-toggle {
