@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 COPY . .
 RUN bun install --frozen-lockfile
 # Headless opencode server binary (no Rune Web UI embedded; agent-web serves its own UI).
-RUN cd packages/cli && OPENCODE_TARGET=linux-x64 bun run build --skip-web-ui --skip-install --outdir=/out \
+RUN cd packages/cli && OPENCODE_CHANNEL=agent-web OPENCODE_TARGET=linux-x64 bun run build --skip-web-ui --skip-install --outdir=/out \
  && /out/cli-linux-x64/bin/opencode --version
 RUN cd packages/agent-web && bun run build \
  && bun build server/gateway.ts --target=bun --outfile=/out/gateway.js
