@@ -10,6 +10,7 @@
  * - Serves the built web UI (STATIC_DIR) with an SPA fallback, and streams /api responses (SSE).
  */
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
+import * as State from "./state"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { randomBytes } from "node:crypto"
 import { existsSync, statSync } from "node:fs"
@@ -48,6 +49,9 @@ const MODELS = (process.env.MODELS ?? "")
 const configContent =
   process.env.OPENCODE_CONFIG_CONTENT ?? (DEFAULT_MODEL ? JSON.stringify({ model: DEFAULT_MODEL }) : undefined)
 
+// Saved workspace and sessions must be in place before opencode opens its database.
+await State.restore(WORKSPACE)
+
 const child = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
   cwd: WORKSPACE,
   env: {
@@ -59,16 +63,28 @@ const child = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--po
   stdout: "inherit",
   stderr: "inherit",
 })
+let stopping = false
 void child.exited.then((code) => {
+  if (stopping) return
   console.error(`opencode serve exited (${code}); stopping gateway`)
-  process.exit(code || 1)
+  void State.backup("crash").finally(() => process.exit(code || 1))
 })
+// Cloud Run allows 10 s after SIGTERM: stop opencode so its database is closed, then save the last changes.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {
+    if (stopping) return
+    stopping = true
     child.kill(signal)
-    process.exit(0)
+    const deadline = setTimeout(() => process.exit(0), 9000)
+    void Promise.race([child.exited, Bun.sleep(2000)])
+      .then(() => State.backup("shutdown"))
+      .finally(() => {
+        clearTimeout(deadline)
+        process.exit(0)
+      })
   })
 }
+State.schedule()
 
 async function waitForUpstream() {
   for (let i = 0; i < 120; i++) {

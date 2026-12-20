@@ -68,5 +68,5 @@ steps:
       - --memory=2Gi
       - --timeout=3600
       - --concurrency=80
-      - --set-env-vars=^;^ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE};GOOGLE_CLOUD_PROJECT=$PROJECT_ID;GOOGLE_VERTEX_LOCATION=${_VERTEX_LOCATION};DEFAULT_MODEL=${_DEFAULT_MODEL};MODELS=${_MODELS}
+      - --set-env-vars=^;^ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE};GOOGLE_CLOUD_PROJECT=$PROJECT_ID;GOOGLE_VERTEX_LOCATION=${_VERTEX_LOCATION};DEFAULT_MODEL=${_DEFAULT_MODEL};MODELS=${_MODELS};STATE_BUCKET=${PROJECT_ID}-agent-state
       # Other providers: add a secret per key, e.g. --set-secrets=ANTHROPIC_API_KEY=agent--ANTHROPIC_API_KEY:latest
