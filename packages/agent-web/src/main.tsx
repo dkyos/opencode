@@ -4,9 +4,9 @@ import { App } from "./App"
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css"
 import "@fontsource-variable/source-serif-4/index.css"
 import "./styles.css"
-import { applyFont, savedFont } from "./font"
+import { applySettings, loadSettings } from "./settings"
 
-applyFont(savedFont())
+applySettings(loadSettings())
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

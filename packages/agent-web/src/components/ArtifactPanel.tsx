@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { FileSystemEntry } from "@opencode/client"
 import { client, errorText } from "../api"
-import { basename, downloadArtifact, kindOf, languageOf, previewable, type Artifact } from "../artifacts"
+import { basename, downloadArtifact, kindOf, languageOf, previewable, type Artifact, type ArtifactGroup } from "../artifacts"
 import { Markdown } from "./Markdown"
 
 type Props = {
@@ -11,6 +11,10 @@ type Props = {
   /** Opens an artifact, or the workspace file list when called without one. */
   onOpen: (artifact?: Artifact) => void
   onClose: () => void
+  /** Artifacts in this conversation, listed above the files. */
+  groups: ArtifactGroup[]
+  /** Version picker for the open artifact, when it has more than one version. */
+  version?: { index: number; count: number; pick: (index: number) => void }
 }
 
 const decoder = new TextDecoder()
@@ -134,7 +138,7 @@ function FileBrowser({ directory, onOpen }: { directory?: string; onOpen: (artif
   )
 }
 
-export function ArtifactPanel({ artifact, directory, onOpen, onClose }: Props) {
+export function ArtifactPanel({ artifact, directory, onOpen, onClose, groups, version }: Props) {
   const file = useFile(artifact, directory)
   const canPreview = artifact ? previewable(artifact) : false
   const [tab, setTab] = useState<"preview" | "code">("preview")
@@ -158,9 +162,24 @@ export function ArtifactPanel({ artifact, directory, onOpen, onClose }: Props) {
           </button>
         ) : null}
         <div className="artifact-title">
-          <span>{artifact ? artifact.title : "작업 파일"}</span>
+          <span>{artifact ? artifact.title : "아티팩트"}</span>
           {artifact ? <small>{artifact.path ?? artifact.language}</small> : null}
         </div>
+        {artifact && version && version.count > 1 ? (
+          <select
+            className="version-select"
+            value={version.index}
+            onChange={(e) => version.pick(Number(e.target.value))}
+            title="버전"
+            aria-label="버전"
+          >
+            {Array.from({ length: version.count }, (_, i) => (
+              <option key={i} value={i}>
+                {`버전 ${i + 1}${i === version.count - 1 ? " (최신)" : ""}`}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {artifact && canPreview ? (
           <div className="segmented">
             <button className={tab === "preview" ? "on" : ""} onClick={() => setTab("preview")}>
@@ -200,6 +219,27 @@ export function ArtifactPanel({ artifact, directory, onOpen, onClose }: Props) {
         </button>
       </header>
       <div className="artifact-body">
+        {!artifact && groups.length ? (
+          <section className="files">
+            <div className="files-path">이 대화의 아티팩트</div>
+            <ul className="files-list">
+              {groups.map((group) => (
+                <li key={group.key}>
+                  <button onClick={() => onOpen(group.versions[group.versions.length - 1])}>
+                    <span className="file-icon">{group.key.startsWith("file:") ? "📄" : "◧"}</span>
+                    <span className="artifact-item">
+                      {group.title}
+                      <small>
+                        {group.language}
+                        {group.versions.length > 1 ? ` · 버전 ${group.versions.length}개` : ""}
+                      </small>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {!artifact ? <FileBrowser directory={directory} onOpen={onOpen} /> : null}
         {artifact && file.loading ? <div className="files-empty">불러오는 중…</div> : null}
         {artifact && file.error ? <div className="error-box">{file.error}</div> : null}

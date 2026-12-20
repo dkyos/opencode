@@ -1,0 +1,94 @@
+import { useState } from "react"
+import { FONTS, applySettings, type Settings as Prefs, type TextSize, type Theme } from "../settings"
+import { ConnectorSettings } from "./Connectors"
+
+const SIZES: { value: TextSize; label: string }[] = [
+  { value: "sm", label: "작게" },
+  { value: "md", label: "보통" },
+  { value: "lg", label: "크게" },
+]
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "system", label: "시스템" },
+  { value: "light", label: "라이트" },
+  { value: "dark", label: "다크" },
+]
+
+type Tab = "general" | "connectors"
+
+export function Settings({ prefs, onChange, onClose, initialTab = "general" }: {
+  prefs: Prefs
+  onChange: (prefs: Prefs) => void
+  onClose: () => void
+  initialTab?: Tab
+}) {
+  const [tab, setTab] = useState<Tab>(initialTab)
+  const set = (patch: Partial<Prefs>) => {
+    const next = { ...prefs, ...patch }
+    applySettings(next)
+    onChange(next)
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal settings" role="dialog" aria-label="설정">
+        <header className="modal-head">
+          <h2>설정</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="닫기" title="닫기">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        </header>
+        <nav className="settings-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "general"} className={tab === "general" ? "on" : ""} onClick={() => setTab("general")}>
+            일반
+          </button>
+          <button role="tab" aria-selected={tab === "connectors"} className={tab === "connectors" ? "on" : ""} onClick={() => setTab("connectors")}>
+            커넥터
+          </button>
+        </nav>
+        {tab === "general" ? (
+          <div className="settings-section">
+            <h3>답변 글꼴</h3>
+            <div className="font-options" role="radiogroup" aria-label="답변 글꼴">
+              {FONTS.map((font) => (
+                <button
+                  key={font.value}
+                  role="radio"
+                  aria-checked={prefs.font === font.value}
+                  className={`font-option${prefs.font === font.value ? " on" : ""}`}
+                  onClick={() => set({ font: font.value })}
+                >
+                  <span className="font-sample" style={{ fontFamily: font.family }}>
+                    Aa 가나
+                  </span>
+                  <span className="font-name">{font.name}</span>
+                  <small>{font.note}</small>
+                </button>
+              ))}
+            </div>
+            <h3>글자 크기</h3>
+            <div className="segmented wide" role="radiogroup" aria-label="글자 크기">
+              {SIZES.map((size) => (
+                <button key={size.value} role="radio" aria-checked={prefs.size === size.value} className={prefs.size === size.value ? "on" : ""} onClick={() => set({ size: size.value })}>
+                  {size.label}
+                </button>
+              ))}
+            </div>
+            <h3>테마</h3>
+            <div className="segmented wide" role="radiogroup" aria-label="테마">
+              {THEMES.map((theme) => (
+                <button key={theme.value} role="radio" aria-checked={prefs.theme === theme.value} className={prefs.theme === theme.value ? "on" : ""} onClick={() => set({ theme: theme.value })}>
+                  {theme.label}
+                </button>
+              ))}
+            </div>
+            <p className="modal-note">이 브라우저에만 저장됩니다.</p>
+          </div>
+        ) : (
+          <ConnectorSettings />
+        )}
+      </div>
+    </div>
+  )
+}

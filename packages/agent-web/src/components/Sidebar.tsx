@@ -13,6 +13,8 @@ type Props = {
   onRename: (id: string, title: string) => void
   onExport: (id: string, title: string) => void
   extra?: React.ReactNode
+  /** Pinned to the bottom of the sidebar (settings). */
+  footer?: React.ReactNode
 }
 
 function group(time: number): string {
@@ -191,6 +193,7 @@ export function Sidebar(props: Props) {
           </nav>
         </>
       ) : null}
+      {props.footer ? <div className="sidebar-footer">{full ? props.footer : null}</div> : null}
     </aside>
   )
 }

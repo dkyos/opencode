@@ -11,6 +11,7 @@
  */
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import * as State from "./state"
+import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { randomBytes } from "node:crypto"
 import { existsSync, statSync } from "node:fs"
@@ -211,6 +212,8 @@ function staticFile(pathname: string): Response {
 }
 
 // ── server ──────────────────────────────────────────────────────────────────
+const projects = createProjects(WORKSPACE)
+
 Bun.serve({
   port: PORT,
   hostname: "0.0.0.0",
@@ -222,6 +225,10 @@ Bun.serve({
     const p = url.pathname
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
     if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null })
+    if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return projects(req, url)
+    }
     if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)
     if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 })
     return staticFile(p)

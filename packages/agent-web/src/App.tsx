@@ -1,33 +1,46 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { ModelRef, SessionMessageAssistant, SessionMessageUser } from "@opencode/client"
 import { client, errorText } from "./api"
 import { exportSession } from "./exporting"
-import { ArtifactContext, relativeTo, type Artifact } from "./artifacts"
+import { ArtifactContext, collectArtifacts, locate, relativeTo, type Artifact } from "./artifacts"
 import { ArtifactPanel } from "./components/ArtifactPanel"
-import { Connectors } from "./components/Connectors"
-import { applyFont, savedFont, type FontStyle } from "./font"
+import { Settings } from "./components/Settings"
+import { ProjectList, ProjectPage } from "./components/Projects"
+import { useProjects } from "./projects"
+import { loadSettings } from "./settings"
 import { useConversation, useModels, useSessions } from "./store"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment } from "./components/Composer"
 import { MessageView, Thinking, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
-function readRoute(): string | undefined {
-  const match = window.location.hash.match(/^#\/s\/([^/?#]+)/)
-  return match ? decodeURIComponent(match[1]) : undefined
+/** #/s/<session>, #/projects, #/p/<project>, or the new-chat screen. */
+type Route = { session?: string; projects?: boolean; project?: string }
+
+function readRoute(): Route {
+  const hash = window.location.hash
+  const session = hash.match(/^#\/s\/([^/?#]+)/)
+  if (session) return { session: decodeURIComponent(session[1]) }
+  const project = hash.match(/^#\/p\/([^/?#]+)/)
+  if (project) return { project: decodeURIComponent(project[1]) }
+  if (hash.startsWith("#/projects")) return { projects: true }
+  return {}
 }
 
 function useRoute() {
-  const [sessionID, setSessionID] = useState(readRoute)
+  const [route, setRoute] = useState(readRoute)
   useEffect(() => {
-    const onHash = () => setSessionID(readRoute())
+    const onHash = () => setRoute(readRoute())
     window.addEventListener("hashchange", onHash)
     return () => window.removeEventListener("hashchange", onHash)
   }, [])
   const go = useCallback((id?: string) => {
     window.location.hash = id ? `#/s/${encodeURIComponent(id)}` : "#/"
   }, [])
-  return [sessionID, go] as const
+  const goProject = useCallback((id?: string) => {
+    window.location.hash = id ? `#/p/${encodeURIComponent(id)}` : "#/projects"
+  }, [])
+  return [route, go, goProject] as const
 }
 
 const MOBILE = "(max-width: 768px)"
@@ -52,7 +65,9 @@ function greeting(): string {
 }
 
 export function App() {
-  const [sessionID, go] = useRoute()
+  const [route, go, goProject] = useRoute()
+  const sessionID = route.session
+  const { projects, reload: reloadProjects, setProjects } = useProjects()
   const mobile = useMedia(MOBILE)
   const [sidebar, setSidebar] = useState(() => !window.matchMedia(MOBILE).matches)
   const { sessions, reload: reloadSessions } = useSessions()
@@ -63,16 +78,25 @@ export function App() {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
-  // Side panel: closed, the workspace file list (no artifact), or one artifact.
-  const [panel, setPanel] = useState<{ artifact?: Artifact } | undefined>()
+  // Side panel: closed, the artifact and file list (nothing open), one version of a conversation artifact (key and
+  // index; "latest" follows new versions as they arrive), or a loose artifact such as a file from the browser.
+  const [panel, setPanel] = useState<{ artifact?: Artifact; key?: string; index?: number | "latest" } | undefined>()
   const session = sessions.find((s) => s.id === sessionID)
   const directory = session?.location.directory
-  const [connectors, setConnectors] = useState(false)
-  const [font, setFont] = useState<FontStyle>(savedFont)
-  const chooseFont = (style: FontStyle) => {
-    applyFont(style)
-    setFont(style)
-  }
+  const groups = useMemo(() => collectArtifacts(conversation.messages), [conversation.messages])
+  const openGroup = panel?.key ? groups.find((g) => g.key === panel.key) : undefined
+  const openIndex = openGroup
+    ? panel?.index === "latest" || panel?.index === undefined
+      ? openGroup.versions.length - 1
+      : Math.min(panel.index, openGroup.versions.length - 1)
+    : 0
+  const shown = openGroup ? openGroup.versions[openIndex] : panel?.artifact
+  const shownArtifact = shown?.path ? { ...shown, path: relativeTo(directory, shown.path) } : shown
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [prefs, setPrefs] = useState(loadSettings)
+  // The project page being viewed, or the project the open chat belongs to.
+  const pageProject = route.project ? projects.find((p) => p.id === route.project) : undefined
+  const chatProject = directory ? projects.find((p) => p.directory === directory) : undefined
   // Web search is on unless the session denies the websearch tool; a new chat keeps the choice until it exists.
   const [searchDraft, setSearchDraft] = useState(true)
   const searchOn = session
@@ -80,10 +104,13 @@ export function App() {
     : searchDraft
   const openArtifact = useCallback(
     (artifact?: Artifact) => {
-      setPanel({ artifact: artifact?.path ? { ...artifact, path: relativeTo(directory, artifact.path) } : artifact })
+      const found = artifact ? locate(groups, artifact) : undefined
+      if (found)
+        setPanel({ key: found.group.key, index: found.index === found.group.versions.length - 1 ? "latest" : found.index })
+      else setPanel({ artifact })
       if (mobile) setSidebar(false)
     },
-    [directory, mobile],
+    [groups, mobile],
   )
   const activeModel = session?.model ?? model ?? fallback
 
@@ -103,7 +130,7 @@ export function App() {
   useEffect(() => {
     pinned.current = true
     setError(undefined)
-    setPanel((current) => (current?.artifact && !current.artifact.path ? undefined : current))
+    setPanel((current) => (current?.key || (current?.artifact && !current.artifact.path) ? undefined : current))
   }, [sessionID])
 
   async function prompt(id: string, text: string, files: ReadonlyArray<{ uri: string; name?: string }>) {
@@ -139,7 +166,10 @@ export function App() {
     try {
       let id = sessionID
       if (!id) {
-        const created = await client.session.create({ model: activeModel })
+        const created = await client.session.create({
+          model: activeModel,
+          location: pageProject ? { directory: pageProject.directory } : undefined,
+        })
         id = created.id
         if (!searchDraft) await setSearch(id, false, created.permissions ?? [])
         go(id)
@@ -224,6 +254,7 @@ export function App() {
   const waiting = conversation.busy && (!last || last.type === "user")
   const lastAssistant = [...visible].reverse().find((m) => m.type === "assistant")
   const empty = !sessionID
+  const projectChats = pageProject ? sessions.filter((s) => s.location.directory === pageProject.directory) : []
 
   const composer = (
     <Composer
@@ -248,7 +279,7 @@ export function App() {
           <span>웹 검색</span>
         </button>
       }
-      placeholder={empty ? "무엇을 도와드릴까요?" : "답장하기…"}
+      placeholder={pageProject ? `${pageProject.name}에서 새 대화 시작` : empty ? "무엇을 도와드릴까요?" : "답장하기…"}
     />
   )
 
@@ -273,31 +304,38 @@ export function App() {
         onRename={(id, title) => void rename(id, title)}
         onExport={(id, title) => void exportSession(id, title).catch((err) => setError(errorText(err)))}
         extra={
-          <>
-          <button className="new-chat secondary" onClick={() => {
-              setConnectors(true)
+          <button
+            className={`new-chat secondary${route.projects || route.project ? " active" : ""}`}
+            onClick={() => {
+              goProject(undefined)
               if (mobile) setSidebar(false)
-            }} title="커넥터">
+            }}
+            title="프로젝트"
+          >
             <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-              <path d="M8 12l4-4M7 9.5L5.2 11.3a2.5 2.5 0 003.5 3.5L10.5 13M13 10.5l1.8-1.8a2.5 2.5 0 00-3.5-3.5L9.5 7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <path d="M3 5.5A1.5 1.5 0 014.5 4H8l1.5 2h6A1.5 1.5 0 0117 7.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
             </svg>
-            <span>커넥터</span>
+            <span>프로젝트</span>
           </button>
-          <div className="font-switch">
-            <span>글꼴</span>
-            <div className="segmented" role="group" aria-label="글꼴">
-              <button className={font === "claude" ? "on" : ""} onClick={() => chooseFont("claude")} aria-pressed={font === "claude"}>
-                Claude
-              </button>
-              <button className={font === "chatgpt" ? "on" : ""} onClick={() => chooseFont("chatgpt")} aria-pressed={font === "chatgpt"}>
-                ChatGPT
-              </button>
-            </div>
-          </div>
-          </>
+        }
+        footer={
+          <button
+            className="new-chat secondary"
+            onClick={() => {
+              setSettingsOpen(true)
+              if (mobile) setSidebar(false)
+            }}
+            title="설정"
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+              <circle cx="10" cy="10" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            <span>설정</span>
+          </button>
         }
       />
-      {connectors ? <Connectors onClose={() => setConnectors(false)} /> : null}
+      {settingsOpen ? <Settings prefs={prefs} onChange={setPrefs} onClose={() => setSettingsOpen(false)} /> : null}
       {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
         <header className="topbar">
@@ -308,12 +346,30 @@ export function App() {
               </svg>
             </button>
           ) : null}
-          <div className="topbar-title">{session?.title ?? (sessionID ? "대화" : mobile ? "Agent" : "")}</div>
+          <div className="topbar-title">
+            {chatProject && sessionID ? (
+              <>
+                <button className="crumb" onClick={() => goProject(chatProject.id)}>
+                  {chatProject.name}
+                </button>
+                <span className="crumb-sep">/</span>
+              </>
+            ) : null}
+            {sessionID
+              ? (session?.title ?? "대화")
+              : pageProject
+                ? pageProject.name
+                : route.projects
+                  ? "프로젝트"
+                  : mobile
+                    ? "Agent"
+                    : ""}
+          </div>
           <button
             className={`icon-btn topbar-files${panel ? " on" : ""}`}
             onClick={() => (panel ? setPanel(undefined) : openArtifact())}
-            title="작업 파일"
-            aria-label="작업 파일"
+            title="아티팩트·파일"
+            aria-label="아티팩트·파일"
           >
             <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
               <path d="M3 5.5A1.5 1.5 0 014.5 4H8l1.5 2h6A1.5 1.5 0 0117 7.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
@@ -327,7 +383,38 @@ export function App() {
             </button>
           ) : null}
         </header>
-        {empty ? (
+        {route.projects ? (
+          <ProjectList
+            projects={projects}
+            onOpen={(id) => goProject(id)}
+            onCreated={(created) => {
+              setProjects((list) => [created, ...list])
+              goProject(created.id)
+            }}
+          />
+        ) : route.project ? (
+          pageProject ? (
+            <ProjectPage
+              key={pageProject.id}
+              project={pageProject}
+              chats={projectChats}
+              composer={composer}
+              onChange={(next) => setProjects((list) => list.map((p) => (p.id === next.id ? next : p)))}
+              onDeleted={() => {
+                void reloadProjects()
+                goProject(undefined)
+              }}
+              onSelectChat={(id) => go(id)}
+              onBack={() => goProject(undefined)}
+            />
+          ) : (
+            <section className="page">
+              <div className="page-inner">
+                <p className="page-empty">프로젝트를 불러오는 중이거나 찾을 수 없습니다.</p>
+              </div>
+            </section>
+          )
+        ) : empty ? (
           <section className="welcome">
             <div className="welcome-inner">
               <h1 className="welcome-title">
@@ -383,10 +470,21 @@ export function App() {
       </main>
       {panel ? (
         <ArtifactPanel
-          artifact={panel.artifact}
+          artifact={shownArtifact}
           directory={directory}
           onOpen={(artifact) => openArtifact(artifact)}
           onClose={() => setPanel(undefined)}
+          groups={groups}
+          version={
+            openGroup
+              ? {
+                  index: openIndex,
+                  count: openGroup.versions.length,
+                  pick: (index) =>
+                    setPanel({ key: openGroup.key, index: index === openGroup.versions.length - 1 ? "latest" : index }),
+                }
+              : undefined
+          }
         />
       ) : null}
     </div>

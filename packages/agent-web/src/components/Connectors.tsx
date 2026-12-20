@@ -11,7 +11,7 @@ const STATUS: Record<McpServer["status"]["status"], string> = {
 }
 
 /** Remote MCP servers the agent can use as tools. Local (command) servers are left to the config file. */
-export function Connectors({ onClose }: { onClose: () => void }) {
+export function ConnectorSettings() {
   const [servers, setServers] = useState<McpServer[]>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState<string>()
@@ -51,16 +51,7 @@ export function Connectors({ onClose }: { onClose: () => void }) {
   const validUrl = /^https:\/\/\S+$/.test(url)
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label="커넥터">
-        <header className="modal-head">
-          <h2>커넥터</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="닫기" title="닫기">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
-              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>
-        </header>
+    <div className="settings-section">
         <p className="modal-note">
           원격 MCP 서버를 연결하면 에이전트가 그 서버의 도구를 쓸 수 있습니다. 웹 검색은 기본으로 들어 있습니다.
         </p>
@@ -155,7 +146,6 @@ export function Connectors({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </form>
-      </div>
     </div>
   )
 }

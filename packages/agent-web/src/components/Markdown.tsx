@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
-import { useOpenArtifact, worthOpening } from "../artifacts"
+import { titleOf, useOpenArtifact, worthOpening } from "../artifacts"
 
 const escape = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -52,8 +52,7 @@ export function Markdown({ text }: { text: string }) {
         }
         if (button.dataset.act === "open") {
           const language = code.dataset.lang || "text"
-          const firstLine = source.split("\n").find((line) => line.trim()) ?? ""
-          const title = /<title>([^<]+)<\/title>/i.exec(source)?.[1] ?? (firstLine.replace(/^[#/<!\-\s*]+/, "").slice(0, 40) || language)
+          const title = titleOf(language, source)
           open({ id: `code:${++counter}`, title, language, content: source })
         }
       }}
