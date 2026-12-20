@@ -1,0 +1,200 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import type { ModelRef } from "@opencode/client"
+import { client, errorText } from "./api"
+import { useConversation, useModels, useSessions } from "./store"
+import { Sidebar } from "./components/Sidebar"
+import { Composer } from "./components/Composer"
+import { MessageView, Thinking } from "./components/Message"
+import { PermissionPrompt } from "./components/Permission"
+
+function readRoute(): string | undefined {
+  const match = window.location.hash.match(/^#\/s\/([^/?#]+)/)
+  return match ? decodeURIComponent(match[1]) : undefined
+}
+
+function useRoute() {
+  const [sessionID, setSessionID] = useState(readRoute)
+  useEffect(() => {
+    const onHash = () => setSessionID(readRoute())
+    window.addEventListener("hashchange", onHash)
+    return () => window.removeEventListener("hashchange", onHash)
+  }, [])
+  const go = useCallback((id?: string) => {
+    window.location.hash = id ? `#/s/${encodeURIComponent(id)}` : "#/"
+  }, [])
+  return [sessionID, go] as const
+}
+
+function greeting(): string {
+  const hour = new Date().getHours()
+  if (hour < 6) return "늦은 시간까지 수고가 많아요"
+  if (hour < 12) return "좋은 아침이에요"
+  if (hour < 18) return "좋은 오후예요"
+  return "좋은 저녁이에요"
+}
+
+export function App() {
+  const [sessionID, go] = useRoute()
+  const [sidebar, setSidebar] = useState(() => window.innerWidth > 900)
+  const { sessions, reload: reloadSessions } = useSessions()
+  const conversation = useConversation(sessionID)
+  const { models, fallback } = useModels()
+  const [model, setModel] = useState<ModelRef>()
+  const [error, setError] = useState<string>()
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+
+  const session = sessions.find((s) => s.id === sessionID)
+  const activeModel = session?.model ?? model ?? fallback
+
+  useEffect(() => {
+    document.title = session?.title ? `${session.title} · Agent` : "Agent"
+  }, [session?.title])
+
+  // Follow the stream while the reader is at the bottom; stop following once they scroll up.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [conversation.messages, conversation.permissions])
+
+  useEffect(() => {
+    pinned.current = true
+    setError(undefined)
+  }, [sessionID])
+
+  async function send(text: string) {
+    setError(undefined)
+    try {
+      let id = sessionID
+      if (!id) {
+        const created = await client.session.create({ model: activeModel })
+        id = created.id
+        go(id)
+        void reloadSessions()
+      }
+      pinned.current = true
+      conversation.setBusy(true)
+      await client.session.prompt({ sessionID: id, text })
+    } catch (err) {
+      conversation.setBusy(false)
+      setError(errorText(err))
+    }
+  }
+
+  async function stop() {
+    if (!sessionID) return
+    try {
+      await client.session.interrupt({ sessionID })
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }
+
+  async function chooseModel(next: ModelRef) {
+    setModel(next)
+    if (!sessionID) return
+    try {
+      await client.session.switchModel({ sessionID, model: next })
+      void reloadSessions()
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await client.session.remove({ sessionID: id })
+      if (id === sessionID) go(undefined)
+      void reloadSessions()
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }
+
+  const visible = conversation.messages.filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction")
+  const last = visible[visible.length - 1]
+  const waiting = conversation.busy && (!last || last.type === "user")
+  const empty = !sessionID
+
+  const composer = (
+    <Composer
+      busy={conversation.busy}
+      models={models}
+      model={activeModel}
+      onModel={(m) => void chooseModel(m)}
+      onSend={send}
+      onStop={() => void stop()}
+      autoFocus
+      placeholder={empty ? "무엇을 도와드릴까요?" : "답장하기…"}
+    />
+  )
+
+  return (
+    <div className="app">
+      <Sidebar
+        open={sidebar}
+        sessions={sessions}
+        current={sessionID}
+        onSelect={(id) => {
+          go(id)
+          if (window.innerWidth <= 900) setSidebar(false)
+        }}
+        onNew={() => go(undefined)}
+        onToggle={() => setSidebar(!sidebar)}
+        onDelete={(id) => void remove(id)}
+      />
+      <main className="main">
+        <header className="topbar">
+          <div className="topbar-title">{session?.title ?? (sessionID ? "대화" : "")}</div>
+        </header>
+        {empty ? (
+          <section className="welcome">
+            <div className="welcome-inner">
+              <h1 className="welcome-title">
+                <span className="spark" aria-hidden>
+                  ✦
+                </span>
+                {greeting()}
+              </h1>
+              {composer}
+              {error ? <div className="error-box">{error}</div> : null}
+              {models.length === 0 ? (
+                <p className="hint">사용할 모델이 없습니다. 서버에 모델 제공자 API 키(예: ANTHROPIC_API_KEY)를 설정하세요.</p>
+              ) : null}
+            </div>
+          </section>
+        ) : (
+          <>
+            <div
+              className="scroller"
+              ref={scroller}
+              onScroll={(e) => {
+                const el = e.currentTarget
+                pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+              }}
+            >
+              <div className="thread">
+                {visible.map((message) => (
+                  <MessageView key={message.id} message={message} live={conversation.busy && message === last} />
+                ))}
+                {waiting ? (
+                  <div className="row assistant">
+                    <Thinking />
+                  </div>
+                ) : null}
+                {conversation.permissions.map((request) => (
+                  <PermissionPrompt key={request.id} request={request} />
+                ))}
+                {error || conversation.error ? <div className="error-box">{error ?? conversation.error}</div> : null}
+              </div>
+            </div>
+            <div className="dock">
+              {composer}
+              <div className="disclaimer">에이전트는 실수를 할 수 있습니다. 중요한 변경은 직접 확인하세요.</div>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  )
+}

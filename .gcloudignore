@@ -1,0 +1,11 @@
+# Source uploaded by `gcloud builds submit` for packages/agent-web/deploy/cloudbuild.yaml.
+.git
+.gitignore
+node_modules
+**/node_modules
+**/dist
+**/.turbo
+**/.vite
+**/target
+packages/desktop
+packages/agent-web/deploy/config.env

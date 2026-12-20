@@ -1,0 +1,200 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import type {
+  ModelInfo,
+  ModelRef,
+  PermissionRequest,
+  SessionInfo,
+  SessionMessageAssistant,
+  SessionMessageInfo,
+} from "@opencode/client"
+import { client, errorText, onEvent, onReconnect, sessionOf, type Event } from "./api"
+
+/** Calls `fn` at most once per `ms`, always with the latest arguments, trailing edge included. */
+function useThrottled(fn: () => void, ms: number) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const latest = useRef(fn)
+  latest.current = fn
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return useCallback(() => {
+    if (timer.current) return
+    timer.current = setTimeout(() => {
+      timer.current = undefined
+      latest.current()
+    }, ms)
+  }, [ms])
+}
+
+export function useSessions() {
+  const [sessions, setSessions] = useState<SessionInfo[]>([])
+  const [error, setError] = useState<string>()
+
+  const load = useCallback(async () => {
+    try {
+      const result = await client.session.list({ limit: 100, order: "desc" })
+      setSessions(result.data.filter((session) => !session.parentID && !session.time.archived))
+      setError(undefined)
+    } catch (err) {
+      setError(errorText(err))
+    }
+  }, [])
+  const reload = useThrottled(load, 300)
+
+  useEffect(() => {
+    void load()
+    const offEvent = onEvent((event) => {
+      if (
+        event.type === "session.created" ||
+        event.type === "session.renamed" ||
+        event.type === "session.deleted" ||
+        event.type === "session.execution.succeeded" ||
+        event.type === "session.execution.failed"
+      )
+        reload()
+    })
+    const offReconnect = onReconnect(reload)
+    return () => {
+      offEvent()
+      offReconnect()
+    }
+  }, [load, reload])
+
+  return { sessions, error, reload: load }
+}
+
+export type Conversation = {
+  messages: SessionMessageInfo[]
+  busy: boolean
+  permissions: PermissionRequest[]
+  error?: string
+}
+
+const RUN_START = new Set(["session.execution.started", "session.step.started"])
+const RUN_END = new Set([
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+  "session.idle",
+])
+
+/** Messages of one session, kept live: deltas are applied in place, everything else refetches. */
+export function useConversation(sessionID: string | undefined) {
+  const [state, setState] = useState<Conversation>({ messages: [], busy: false, permissions: [] })
+  const current = useRef(sessionID)
+  current.current = sessionID
+
+  const load = useCallback(async () => {
+    const id = current.current
+    if (!id) return
+    try {
+      const [messages, permissions, session] = await Promise.all([
+        client.message.list({ sessionID: id, limit: 500, order: "asc" }),
+        client.permission.list({ sessionID: id }).catch(() => [] as PermissionRequest[]),
+        client.session.get({ sessionID: id }),
+      ])
+      if (current.current !== id) return
+      const busy = Boolean(session.time.busy && (!session.time.idle || session.time.busy > session.time.idle))
+      setState((prev) => ({
+        messages: messages.data,
+        permissions: [...permissions],
+        busy: prev.busy || busy,
+        error: undefined,
+      }))
+    } catch (err) {
+      if (current.current === id) setState((prev) => ({ ...prev, error: errorText(err) }))
+    }
+  }, [])
+  const reload = useThrottled(load, 120)
+
+  useEffect(() => {
+    setState({ messages: [], busy: false, permissions: [] })
+    if (!sessionID) return
+    void load()
+    const offReconnect = onReconnect(reload)
+    const offEvent = onEvent((event) => {
+      if (sessionOf(event) !== sessionID) return
+      apply(event)
+    })
+    return () => {
+      offEvent()
+      offReconnect()
+    }
+
+    function apply(event: Event) {
+      if (event.type === "session.text.delta" || event.type === "session.reasoning.delta") {
+        const kind = event.type === "session.text.delta" ? "text" : "reasoning"
+        const { assistantMessageID, ordinal, delta } = event.data
+        setState((prev) => ({ ...prev, busy: true, messages: appendDelta(prev.messages, assistantMessageID, ordinal, kind, delta) }))
+        // The message may not exist locally yet (first delta of a new step): fetch it.
+        if (!prev().messages.some((m) => m.id === assistantMessageID)) reload()
+        return
+      }
+      if (event.type === "permission.asked") {
+        const request = event.data as PermissionRequest
+        setState((prev) => ({
+          ...prev,
+          permissions: [...prev.permissions.filter((p) => p.id !== request.id), request],
+        }))
+        return
+      }
+      if (event.type === "permission.replied") {
+        const id = event.data.requestID
+        setState((prev) => ({ ...prev, permissions: prev.permissions.filter((p) => p.id !== id) }))
+        return
+      }
+      if (RUN_START.has(event.type)) setState((prev) => ({ ...prev, busy: true }))
+      if (RUN_END.has(event.type)) setState((prev) => ({ ...prev, busy: false }))
+      reload()
+    }
+  }, [sessionID, load, reload])
+
+  // Read the latest state inside event handlers without re-subscribing.
+  const latest = useRef(state)
+  latest.current = state
+  function prev() {
+    return latest.current
+  }
+
+  const setBusy = useCallback((busy: boolean) => setState((p) => ({ ...p, busy })), [])
+  return { ...state, reload: load, setBusy }
+}
+
+function appendDelta(
+  messages: SessionMessageInfo[],
+  messageID: string,
+  ordinal: number,
+  kind: "text" | "reasoning",
+  delta: string,
+): SessionMessageInfo[] {
+  const index = messages.findIndex((m) => m.id === messageID)
+  if (index < 0) return messages
+  const message = messages[index] as SessionMessageAssistant
+  const content = [...message.content]
+  const part = content[ordinal]
+  if (part && part.type === kind) content[ordinal] = { ...part, text: part.text + delta }
+  else if (!part) content[ordinal] = kind === "text" ? { type: "text", text: delta } : { type: "reasoning", text: delta }
+  else return messages
+  const next = [...messages]
+  next[index] = { ...message, content }
+  return next
+}
+
+export function useModels() {
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [fallback, setFallback] = useState<ModelRef>()
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [list, def] = await Promise.all([
+          client.model.list({ types: ["chat"] }),
+          client.model.default().catch(() => ({ data: null })),
+        ])
+        setModels(list.data)
+        const d = (def as { data: ModelRef | null }).data
+        setFallback(d ?? (list.data[0] ? { id: list.data[0].id, providerID: list.data[0].providerID } : undefined))
+      } catch {
+        setModels([])
+      }
+    })()
+  }, [])
+  return { models, fallback }
+}

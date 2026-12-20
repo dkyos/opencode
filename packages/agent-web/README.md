@@ -1,0 +1,60 @@
+# agent-web
+
+A chat-style web UI for the opencode server, deployed as one private Cloud Run service.
+
+```
+browser ──IAP (Google login)──▶ gateway :8080 ──Basic auth──▶ opencode serve 127.0.0.1:4096
+                                 │ verifies the IAP JWT against ADMIN_EMAILS
+                                 └ serves the UI (dist/) and streams /api (SSE)
+```
+
+- **UI** (`src/`): React + Vite. It talks to the server only through `@opencode/client` on the same
+  origin, so it never holds the server password.
+  - Sidebar with sessions grouped by date
+  - Centered conversation column with the composer docked at the bottom
+  - Streaming text, collapsible tool calls and reasoning
+  - Permission prompts (allow once, always, or reject)
+  - Model picker and a stop button
+- **Gateway** (`server/gateway.ts`, Bun): starts `opencode serve` on loopback with a random password
+  and proxies `/api`, `/auth` and `/openapi.json` to it. It re-checks IAP for every request.
+  `AUTH_DISABLED=1` turns the check off, for local runs only.
+- The UI lives in its own package, so merging upstream (`anomalyco/opencode`) rarely conflicts with it.
+
+## Local development
+
+```bash
+bun install                 # repository root
+./run.sh server             # terminal 1: opencode server from source on :4096 (password "dev")
+./run.sh dev                # terminal 2: http://localhost:5173 (Vite proxies /api with the password)
+```
+
+The model list comes from provider keys in the server's environment (for example `ANTHROPIC_API_KEY`) or
+from opencode's stored credentials.
+
+## Deploy (Cloud Run)
+
+```bash
+cp deploy/config.example.env deploy/config.env    # project, ADMIN_EMAILS, IAP OAuth client, subdomain
+deploy/setup-gcp.sh                               # once: runtime SA, secret, Artifact Registry
+gcloud secrets versions add agent--ANTHROPIC_API_KEY --data-file=-   # paste the key, then Ctrl-D
+./run.sh deploy                                   # Cloud Build → Cloud Run "agent"
+deploy/setup-iap-domain.sh                        # once, after the first deploy: IAP + domain mapping
+```
+
+| Item | Value |
+|---|---|
+| Service | Cloud Run `agent`, private (IAP), min 0, max 1, 2 CPU / 2 GiB, CPU always allocated, timeout 3600 s |
+| Image | Artifact Registry `<region>-docker.pkg.dev/<project>/agent/web` |
+| Build | `deploy/cloudbuild.yaml` (context: repository root, `.gcloudignore`) using `deploy/Dockerfile` |
+| IAM | `gcp-infra` layout: build as `app-deployer@`, runtime as `agent-run@` |
+| Secrets | `agent--ANTHROPIC_API_KEY` → `ANTHROPIC_API_KEY` |
+
+### Limits
+
+- **State is temporary.** Sessions (SQLite under `~/.local/share/opencode`) and `/workspace` live on the
+  instance's in-memory disk. They are lost when the instance stops (scale to zero, deploy, crash).
+  Clone repositories into `/workspace` and push your results.
+- **Streams reconnect.** One event stream lasts at most one Cloud Run request timeout (1 hour). The UI
+  reconnects and refetches after a drop.
+- **The agent can run shell commands** in the container as the `agent` user. Keep `ADMIN_EMAILS` to
+  people you trust with that.

@@ -1,0 +1,65 @@
+# Build image → Artifact Registry push → Cloud Run deploy   (run from the repository root:
+#   gcloud builds submit --config=packages/agent-web/deploy/cloudbuild.yaml .   or ./packages/agent-web/run.sh deploy)
+# Shared IAM layout (~/github/1_dkyos/gcp-infra): build runs as app-deployer@, runtime as agent-run@.
+# Private service: IAP in front (Google login) + the gateway re-verifies the IAP JWT against ADMIN_EMAILS.
+# One instance holds all state (sessions, workspace) on its local disk, so max-instances=1 and the CPU
+# stays allocated: agent runs continue after the prompt request has returned.
+
+substitutions:
+  _REGION: asia-northeast1
+  _SERVICE: agent
+  _REPO: agent
+  _RUN_SA: agent-run
+  # Comma-separated Google accounts allowed past the gateway. Passed by run.sh from deploy/config.env.
+  _ADMIN_EMAILS: ""
+
+serviceAccount: projects/$PROJECT_ID/serviceAccounts/app-deployer@$PROJECT_ID.iam.gserviceaccount.com
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+timeout: 1800s
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    env: ['DOCKER_BUILDKIT=1']
+    args:
+      - -c
+      - |
+        docker build \
+          -f packages/agent-web/deploy/Dockerfile \
+          --build-arg BUILDKIT_INLINE_CACHE=1 \
+          --cache-from ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:latest \
+          -t ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:$BUILD_ID \
+          -t ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:latest \
+          .
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '--all-tags', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web']
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/web:$BUILD_ID
+      - --region=${_REGION}
+      - --service-account=${_RUN_SA}@$PROJECT_ID.iam.gserviceaccount.com
+      - --no-allow-unauthenticated
+      - --min-instances=0
+      - --max-instances=1
+      - --no-cpu-throttling
+      - --cpu-boost
+      - --cpu=2
+      - --memory=2Gi
+      - --timeout=3600
+      - --concurrency=80
+      - --set-env-vars=ADMIN_EMAILS=${_ADMIN_EMAILS},IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE}
+      # Model provider key (gcp-infra/onboard-service.sh creates the secret; only agent-run can read it).
+      - --set-secrets=ANTHROPIC_API_KEY=agent--ANTHROPIC_API_KEY:latest

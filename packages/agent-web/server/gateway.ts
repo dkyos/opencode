@@ -1,0 +1,169 @@
+/**
+ * Cloud Run entrypoint: one public port in front of a private `opencode serve`.
+ *
+ *   browser ──IAP──▶ gateway :$PORT ──Basic auth──▶ opencode serve 127.0.0.1:$OPENCODE_PORT
+ *
+ * - Re-verifies the IAP-signed JWT (x-goog-iap-jwt-assertion) and allows only ADMIN_EMAILS, so a
+ *   misconfigured ingress or IAP policy cannot expose a shell-capable agent. AUTH_DISABLED=1 turns
+ *   this off for local runs only.
+ * - Owns the opencode server password: it is random per process and never reaches the browser.
+ * - Serves the built web UI (STATIC_DIR) with an SPA fallback, and streams /api responses (SSE).
+ */
+import { createRemoteJWKSet, jwtVerify } from "jose"
+import { randomBytes } from "node:crypto"
+import { existsSync, statSync } from "node:fs"
+import { join, normalize, resolve, sep } from "node:path"
+
+const PORT = Number(process.env.PORT ?? 8080)
+const OPENCODE_PORT = Number(process.env.OPENCODE_PORT ?? 4096)
+const OPENCODE_BIN = process.env.OPENCODE_BIN ?? "opencode"
+const STATIC_DIR = resolve(process.env.STATIC_DIR ?? join(import.meta.dir, "..", "dist"))
+const WORKSPACE = process.env.WORKSPACE_DIR ?? process.cwd()
+const AUTH_DISABLED = process.env.AUTH_DISABLED === "1"
+const IAP_AUDIENCE = process.env.IAP_AUDIENCE ?? ""
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? "")
+  .split(",")
+  .map((email) => email.trim().toLowerCase())
+  .filter(Boolean)
+
+if (!AUTH_DISABLED && (!IAP_AUDIENCE || ADMIN_EMAILS.length === 0)) {
+  console.error("IAP_AUDIENCE and ADMIN_EMAILS are required unless AUTH_DISABLED=1")
+  process.exit(1)
+}
+if (AUTH_DISABLED) console.warn("AUTH_DISABLED=1: IAP verification is off (local use only)")
+
+// ── opencode server ─────────────────────────────────────────────────────────
+const password = process.env.OPENCODE_PASSWORD || randomBytes(32).toString("base64url")
+const upstream = `http://127.0.0.1:${OPENCODE_PORT}`
+const authorization = "Basic " + Buffer.from(`opencode:${password}`).toString("base64")
+
+const child = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
+  cwd: WORKSPACE,
+  env: { ...process.env, OPENCODE_PASSWORD: password, OPENCODE_SERVER_PASSWORD: undefined },
+  stdout: "inherit",
+  stderr: "inherit",
+})
+void child.exited.then((code) => {
+  console.error(`opencode serve exited (${code}); stopping gateway`)
+  process.exit(code || 1)
+})
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    child.kill(signal)
+    process.exit(0)
+  })
+}
+
+async function waitForUpstream() {
+  for (let i = 0; i < 120; i++) {
+    try {
+      const res = await fetch(`${upstream}/api/info`, { headers: { authorization } })
+      if (res.ok) return
+    } catch {}
+    await Bun.sleep(500)
+  }
+  throw new Error("opencode serve did not become ready")
+}
+let ready = false
+void waitForUpstream().then(
+  () => {
+    ready = true
+    console.log(`opencode ready on ${upstream} (workspace ${WORKSPACE})`)
+  },
+  (err) => {
+    console.error(String(err))
+    process.exit(1)
+  },
+)
+
+// ── auth ────────────────────────────────────────────────────────────────────
+const IAP_JWKS = createRemoteJWKSet(new URL("https://www.gstatic.com/iap/verify/public_key-jwk"))
+
+async function allowed(req: Request): Promise<boolean> {
+  if (AUTH_DISABLED) return true
+  const assertion = req.headers.get("x-goog-iap-jwt-assertion")
+  if (!assertion) return false
+  try {
+    const { payload } = await jwtVerify(assertion, IAP_JWKS, {
+      issuer: "https://cloud.google.com/iap",
+      audience: IAP_AUDIENCE,
+      algorithms: ["ES256"],
+    })
+    const email = typeof payload.email === "string" ? payload.email.toLowerCase() : ""
+    return ADMIN_EMAILS.includes(email)
+  } catch (err) {
+    console.warn("IAP JWT verification failed:", (err as Error).message)
+    return false
+  }
+}
+
+// ── proxy ───────────────────────────────────────────────────────────────────
+const HOP = ["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-authorization", "te", "trailer"]
+
+async function proxy(req: Request, url: URL): Promise<Response> {
+  if (!ready) return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
+  const headers = new Headers(req.headers)
+  for (const name of HOP) headers.delete(name)
+  headers.delete("cookie") // IAP session cookies stay at the edge
+  headers.delete("x-goog-iap-jwt-assertion")
+  headers.set("authorization", authorization)
+  // Same-origin from opencode's point of view, so its cross-site guard does not apply.
+  headers.delete("origin")
+  headers.delete("referer")
+  headers.set("host", `127.0.0.1:${OPENCODE_PORT}`)
+  const res = await fetch(upstream + url.pathname + url.search, {
+    method: req.method,
+    headers,
+    body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
+    redirect: "manual",
+    signal: req.signal,
+    // @ts-expect-error Bun streams request bodies
+    duplex: "half",
+    decompress: false,
+  })
+  const out = new Headers(res.headers)
+  for (const name of HOP) out.delete(name)
+  if (out.get("content-type")?.startsWith("text/event-stream")) {
+    out.set("cache-control", "no-cache, no-transform")
+    out.set("x-accel-buffering", "no")
+  }
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out })
+}
+
+// ── static UI ───────────────────────────────────────────────────────────────
+const SECURITY_HEADERS = {
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+}
+
+function staticFile(pathname: string): Response {
+  const relative = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, "")
+  let file = join(STATIC_DIR, relative)
+  if (!file.startsWith(STATIC_DIR + sep) && file !== STATIC_DIR) return new Response("not found", { status: 404 })
+  const isAsset = relative.startsWith("assets/")
+  if (!existsSync(file) || statSync(file).isDirectory()) {
+    if (isAsset) return new Response("not found", { status: 404 })
+    file = join(STATIC_DIR, "index.html")
+  }
+  const cache = isAsset ? "public, max-age=31536000, immutable" : "no-cache"
+  return new Response(Bun.file(file), { headers: { ...SECURITY_HEADERS, "cache-control": cache } })
+}
+
+// ── server ──────────────────────────────────────────────────────────────────
+Bun.serve({
+  port: PORT,
+  hostname: "0.0.0.0",
+  idleTimeout: 0, // SSE streams stay open; Cloud Run's request timeout is the bound
+  async fetch(req) {
+    const url = new URL(req.url)
+    if (url.pathname === "/healthz") return new Response(ready ? "ok" : "starting", { status: ready ? 200 : 503 })
+    if (!(await allowed(req))) return new Response("Forbidden", { status: 403 })
+    const p = url.pathname
+    if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)
+    if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 })
+    return staticFile(p)
+  },
+})
+console.log(`gateway listening on :${PORT} (static ${STATIC_DIR})`)

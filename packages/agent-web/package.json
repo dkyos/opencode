@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opencode/agent-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chat-style web UI for the opencode server, plus a gateway for Cloud Run",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "gateway": "bun run server/gateway.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@opencode/client": "workspace:*",
+    "dompurify": "catalog:",
+    "jose": "6.3.1",
+    "marked": "catalog:",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}
