@@ -15,6 +15,9 @@ substitutions:
   # Gemini on Vertex AI through the runtime SA's ADC (no API key), same as the other services.
   _VERTEX_LOCATION: global
   _DEFAULT_MODEL: google-vertex/gemini-3.8-flash
+  # Models shown in the picker: the ones that answered a test prompt in this project (2026-12-20). Claude needs
+  # Vertex quota, Fable needs Anthropic data sharing, Llama/Mistral/older Grok need Model Garden access.
+  _MODELS: google-vertex/deepseek-ai/deepseek-v4.1-flash-1017-maas,google-vertex/deepseek-ai/deepseek-v4.1-flash-maas,google-vertex/gemini-3-flash-preview,google-vertex/gemini-3.1-flash-lite,google-vertex/gemini-3.1-pro-preview,google-vertex/gemini-3.1-pro-preview-customtools,google-vertex/gemini-3.5-flash,google-vertex/gemini-3.5-flash-lite,google-vertex/gemini-3.7-flash,google-vertex/gemini-3.8-flash,google-vertex/gemini-4-argon,google-vertex/gemini-4-carbon,google-vertex/gemini-4-hydrogen,google-vertex/gemini-4-neon,google-vertex/gemini-robotics-er-2-preview,google-vertex/muse-ember-1.0,google-vertex/muse-ember-1.1,google-vertex/muse-spark-1.3,google-vertex/openai/gpt-oss-120b-maas,google-vertex/xai/grok-4.20-non-reasoning,google-vertex/xai/grok-4.20-reasoning,google-vertex/zai-org/glm-5.2-maas
 
 serviceAccount: projects/$PROJECT_ID/serviceAccounts/app-deployer@$PROJECT_ID.iam.gserviceaccount.com
 
@@ -65,5 +68,5 @@ steps:
       - --memory=2Gi
       - --timeout=3600
       - --concurrency=80
-      - --set-env-vars=^;^ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE};GOOGLE_CLOUD_PROJECT=$PROJECT_ID;GOOGLE_VERTEX_LOCATION=${_VERTEX_LOCATION};DEFAULT_MODEL=${_DEFAULT_MODEL}
+      - --set-env-vars=^;^ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE};GOOGLE_CLOUD_PROJECT=$PROJECT_ID;GOOGLE_VERTEX_LOCATION=${_VERTEX_LOCATION};DEFAULT_MODEL=${_DEFAULT_MODEL};MODELS=${_MODELS}
       # Other providers: add a secret per key, e.g. --set-secrets=ANTHROPIC_API_KEY=agent--ANTHROPIC_API_KEY:latest

@@ -39,6 +39,11 @@ const authorization = "Basic " + Buffer.from(`opencode:${password}`).toString("b
 // DEFAULT_MODEL ("provider/model", e.g. google-vertex/gemini-3.8-flash) becomes the server's default model,
 // unless OPENCODE_CONFIG_CONTENT is already set.
 const DEFAULT_MODEL = process.env.DEFAULT_MODEL ?? ""
+// MODELS: comma-separated "provider/model" allow list for the UI's model picker; empty shows every model.
+const MODELS = (process.env.MODELS ?? "")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean)
 const configContent =
   process.env.OPENCODE_CONFIG_CONTENT ?? (DEFAULT_MODEL ? JSON.stringify({ model: DEFAULT_MODEL }) : undefined)
 
@@ -189,7 +194,7 @@ Bun.serve({
     if (url.pathname === "/healthz") return new Response(ready ? "ok" : "starting", { status: ready ? 200 : 503 })
     if (!(await allowed(req))) return new Response("Forbidden", { status: 403 })
     const p = url.pathname
-    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null })
+    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null })
     if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)
     if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 })
     return staticFile(p)

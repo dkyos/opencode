@@ -31,7 +31,8 @@ bun install                 # repository root
 The model list comes from the server's environment: `GOOGLE_CLOUD_PROJECT` turns on Gemini on Vertex AI
 through Application Default Credentials (`gcloud auth application-default login` locally, the runtime service
 account on Cloud Run); provider keys such as `ANTHROPIC_API_KEY` add other providers. `DEFAULT_MODEL`
-(`provider/model`) sets the default model.
+(`provider/model`) sets the default model, and `MODELS` (comma-separated `provider/model`) limits the model
+picker to models the deployment can call.
 
 ## Deploy (Cloud Run)
 

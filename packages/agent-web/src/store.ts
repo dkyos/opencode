@@ -179,7 +179,7 @@ function appendDelta(
   return next
 }
 
-type SiteConfig = { defaultModel?: string | null }
+type SiteConfig = { defaultModel?: string | null; models?: string[] | null }
 
 export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([])
@@ -197,16 +197,19 @@ export function useModels() {
             .then((r): Promise<SiteConfig> => (r.ok ? r.json() : Promise.resolve({})))
             .catch((): SiteConfig => ({})),
         ])
-        setModels(list.data)
+        // The gateway's MODELS allow list hides models this deployment cannot call.
+        const allowed = site.models ? new Set(site.models) : undefined
+        const usable = allowed ? list.data.filter((m) => allowed.has(`${m.providerID}/${m.id}`)) : list.data
+        setModels(usable)
         const ref = (m: ModelInfo): ModelRef => ({ id: m.id, providerID: m.providerID })
         const wanted = site.defaultModel ?? ""
         const slash = wanted.indexOf("/")
-        const configured = list.data.find(
+        const configured = usable.find(
           (m) => slash > 0 && m.providerID === wanted.slice(0, slash) && m.id === wanted.slice(slash + 1),
         )
         const d = (def as { data: ModelRef | null }).data
         // Prefer a configured provider over the free "opencode" models that are always listed.
-        const first = list.data.find((m) => m.providerID !== "opencode") ?? list.data[0]
+        const first = usable.find((m) => m.providerID !== "opencode") ?? usable[0]
         setFallback(configured ? ref(configured) : (d ?? (first ? ref(first) : undefined)))
         // The server's catalog can still be loading right after a cold start: ask again shortly.
         if (list.data.length === 0) retry()
