@@ -61,6 +61,15 @@ body,
   height: 100%;
   margin: 0;
 }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html,
+body {
+  /* The app scrolls inside its own panes; the page itself never pans sideways. */
+  overflow-x: hidden;
+}
 body {
   background: var(--bg);
   color: var(--text);
@@ -83,6 +92,7 @@ button:disabled {
 
 .app {
   display: flex;
+  width: 100%;
   height: 100%;
   height: 100dvh;
   overflow: hidden;
@@ -1391,5 +1401,20 @@ button:disabled {
   }
   .user-actions {
     opacity: 1;
+  }
+}
+
+/* Touch screens: iOS Safari zooms into any focused field under 16px and stays zoomed, which pushes the send button
+   off screen. Every form control gets at least 16px there. */
+@media (hover: none) and (pointer: coarse) {
+  input,
+  select,
+  textarea,
+  .model-select,
+  .search input,
+  .rename-input,
+  .connector-form input,
+  .edit-box textarea {
+    font-size: 16px !important;
   }
 }
