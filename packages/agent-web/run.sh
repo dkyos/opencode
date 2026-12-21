@@ -7,6 +7,8 @@
 #   ./run.sh build        build the UI (dist/)
 #   ./run.sh typecheck    tsc --noEmit
 #   ./run.sh deploy       Cloud Build from local source → Cloud Run (needs deploy/config.env)
+#   ./run.sh cli          build the CLI for this machine and install it as `agent` in ~/.local/bin
+#                         (own dirs ~/.config/agent, ~/.local/share/agent…, so it does not touch opencode)
 #
 # First deploy: deploy/setup-gcp.sh → ./run.sh deploy → deploy/setup-iap-domain.sh
 
@@ -37,6 +39,42 @@ case "${cmd}" in
     P="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
     cd "${ROOT}" && exec gcloud builds submit --config=packages/agent-web/deploy/cloudbuild.yaml \
       --substitutions="^;^_ADMIN_EMAILS=${ADMIN_EMAILS};_REGION=${REGION:-asia-northeast1}" --project="${P}" .
+    ;;
+  cli)
+    case "$(uname -s)-$(uname -m)" in
+      Darwin-arm64) target=darwin-arm64 ;;
+      Darwin-x86_64) target=darwin-x64 ;;
+      Linux-aarch64) target=linux-arm64 ;;
+      Linux-x86_64) target=linux-x64 ;;
+      *) echo "✗ unsupported platform: $(uname -sm)" >&2; exit 2 ;;
+    esac
+    (cd "${ROOT}/packages/cli" && OPENCODE_CHANNEL=agent OPENCODE_TARGET="${target}" \
+      bun run build --skip-web-ui --skip-install --outdir=dist/agent)
+    lib="${HOME}/.local/lib/agent" bin="${HOME}/.local/bin"
+    mkdir -p "${lib}" "${bin}"
+    install -m 755 "${ROOT}/packages/cli/dist/agent/cli-${target}/bin/opencode" "${lib}/agent.new"
+    mv -f "${lib}/agent.new" "${lib}/agent"
+    project="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
+    cat > "${bin}/agent" <<SH
+#!/bin/sh
+# agent: opencode fork CLI (installed by packages/agent-web/run.sh cli)
+export OPENCODE_APP_NAME=agent
+export GOOGLE_CLOUD_PROJECT="\${GOOGLE_CLOUD_PROJECT:-${project}}"
+export GOOGLE_VERTEX_LOCATION="\${GOOGLE_VERTEX_LOCATION:-global}"
+exec "${lib}/agent" "\$@"
+SH
+    chmod 755 "${bin}/agent"
+    conf="${HOME}/.config/agent"
+    mkdir -p "${conf}"
+    [[ -f "${conf}/opencode.json" ]] || cat > "${conf}/opencode.json" <<JSON
+{
+  "\$schema": "https://opencode.ai/config.json",
+  "model": "${DEFAULT_MODEL:-google-vertex/gemini-3.8-flash}",
+  "update": "disable"
+}
+JSON
+    "${bin}/agent" --version
+    echo "✓ installed ${bin}/agent (config ${conf})"
     ;;
   -h|--help|help)
     grep -E '^#( |$)' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'

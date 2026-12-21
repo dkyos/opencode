@@ -9,7 +9,8 @@ import { roots } from "#global-roots"
 import { Flock } from "./flock.js"
 import { makeGlobalNode } from "./effect/app-node.js"
 
-const app = "opencode"
+// Forks installed next to opencode set OPENCODE_APP_NAME to keep their own data, config and state.
+const app = process.env.OPENCODE_APP_NAME || "opencode"
 const { data, cache, config, state, tmp } = roots(app)
 
 const paths = {
