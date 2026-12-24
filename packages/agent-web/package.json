@@ -10,10 +10,12 @@
     "build": "vite build",
     "preview": "vite preview",
     "gateway": "bun run server/gateway.ts",
+    "test": "bun test --only-failures",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@fontsource-variable/source-serif-4": "5.3.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@opencode/client": "workspace:*",
     "dompurify": "catalog:",
     "jose": "6.3.1",

@@ -61,3 +61,19 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
   reconnects and refetches after a drop.
 - **The agent can run shell commands** in the container as the `agent` user. Keep `ADMIN_EMAILS` to
   people you trust with that.
+
+## Domain packs
+
+`domains/<id>/` holds what the agent needs to answer in one area: `SKILL.md` (when and how) and `mcp.ts` (a stdio MCP
+server over `<DOMAIN_DATA_DIR>/<id>.sqlite`). `server/domains.ts` turns the packs into opencode config; a pack without its
+data file is left out. `./run.sh server` loads them from disk. On Cloud Run the
+gateway fetches the data from `gs://<STATE_BUCKET>/domains/` at start, so upload it with `./run.sh data` and then deploy;
+if that fails, the chat still starts without the domain.
+
+- `pharm`: Korean medicine lookups. Build the data with `./run.sh kms` in the prepharm repository, expected next to this
+  one (or set `DOMAIN_DATA_DIR`). Interaction notes marked `reviewed: false` come from an unreviewed draft.
+  The user's own health records (medicines, allergies, conditions, reviews, notes, birth date, pregnancy) are kept in
+  `health.db` in opencode's data directory. `check` and `info` always apply them. They are personal data: tool results
+  go to the model provider and stay in the session history, so deleting a record does not remove those copies.
+
+`PHARM_DB=<path>/pharm.sqlite bun test` also checks the known risky pairs against the real data.

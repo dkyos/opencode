@@ -11,7 +11,10 @@ RUN bun install --frozen-lockfile
 RUN cd packages/cli && OPENCODE_CHANNEL=agent-web OPENCODE_TARGET=linux-x64 bun run build --skip-web-ui --skip-install --outdir=/out \
  && /out/cli-linux-x64/bin/opencode --version
 RUN cd packages/agent-web && bun run build \
- && bun build server/gateway.ts --target=bun --outfile=/out/gateway.js
+ && bun build server/gateway.ts --target=bun --outfile=/out/gateway.js \
+ && for pack in domains/*/; do \
+      bun build "${pack}mcp.ts" --target=bun --outfile="/out/${pack}mcp.js" && cp "${pack}SKILL.md" "/out/${pack}" || exit 1; \
+    done
 
 FROM oven/bun:1.4.4-slim AS runtime
 # Tools the agent uses inside its workspace.
@@ -22,10 +25,13 @@ WORKDIR /app
 COPY --from=build /out/cli-linux-x64/bin/opencode /usr/local/bin/opencode
 COPY --from=build /src/packages/agent-web/dist ./dist
 COPY --from=build /out/gateway.js ./gateway.js
+# Domain packs; the gateway fetches their data from the state bucket at start.
+COPY --from=build /out/domains ./domains
 
 ENV NODE_ENV=production \
     PORT=8080 \
     STATIC_DIR=/app/dist \
+    DOMAINS_DIR=/app/domains \
     WORKSPACE_DIR=/workspace \
     HOME=/home/agent \
     XDG_DATA_HOME=/home/agent/.local/share \

@@ -10,7 +10,7 @@
  * Without STATE_BUCKET every function here is a no-op.
  */
 import { Database } from "bun:sqlite"
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 
@@ -28,10 +28,11 @@ export const enabled = BUCKET !== ""
 
 type Roots = { workspace: string; data: string }
 
-function roots(workspace: string): Roots {
-  const dataHome = process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? "/tmp", ".local", "share")
-  return { workspace: resolve(workspace), data: resolve(dataHome, "opencode") }
-}
+/** opencode's data directory. */
+export const dataDir = () =>
+  resolve(process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? "/tmp", ".local", "share"), "opencode")
+
+const roots = (workspace: string): Roots => ({ workspace: resolve(workspace), data: dataDir() })
 
 // ── GCS JSON API ────────────────────────────────────────────────────────────
 async function token(): Promise<string> {
@@ -45,11 +46,11 @@ async function token(): Promise<string> {
   return ((await res.json()) as { access_token: string }).access_token
 }
 
-async function download(target: string): Promise<boolean> {
-  const url = `https://storage.googleapis.com/storage/v1/b/${BUCKET}/o/${encodeURIComponent(OBJECT)}?alt=media`
-  const res = await fetch(url, { headers: { authorization: `Bearer ${await token()}` } })
+async function download(object: string, target: string, signal?: AbortSignal): Promise<boolean> {
+  const url = `https://storage.googleapis.com/storage/v1/b/${BUCKET}/o/${encodeURIComponent(object)}?alt=media`
+  const res = await fetch(url, { headers: { authorization: `Bearer ${await token()}` }, signal })
   if (res.status === 404) return false
-  if (!res.ok) throw new Error(`download gs://${BUCKET}/${OBJECT}: HTTP ${res.status} ${await res.text()}`)
+  if (!res.ok) throw new Error(`download gs://${BUCKET}/${object}: HTTP ${res.status} ${await res.text()}`)
   await Bun.write(target, res)
   return true
 }
@@ -155,7 +156,7 @@ export async function restore(workspace: string) {
   const archive = join(tmpdir(), "agent-state-restore.tar.gz")
   const started = Date.now()
   try {
-    if (await download(archive)) {
+    if (await download(OBJECT, archive)) {
       // Drop stale databases first: their WAL files would not match the restored copies.
       if (existsSync(paths.data))
         for (const name of readdirSync(paths.data)) if (LIVE_DB.test(name)) rmSync(join(paths.data, name))
@@ -168,6 +169,28 @@ export async function restore(workspace: string) {
   } catch (err) {
     console.error(`STATE RESTORE FAILED, backups disabled for this instance: ${err instanceof Error ? err.message : err}`)
   }
+}
+
+/**
+ * Fetches domain data (domains/<file> in the bucket, uploaded by `run.sh data`) into `target`. A file that is missing
+ * or fails only costs its domain, never the start. `target` must be outside the backed-up folders.
+ */
+export async function fetchDomains(files: string[], target: string) {
+  if (!enabled) return
+  mkdirSync(target, { recursive: true })
+  await Promise.all(
+    files.map(async (file) => {
+      const part = join(target, `${file}.part`)
+      try {
+        if (!(await download(`domains/${file}`, part, AbortSignal.timeout(30_000))))
+          return console.error(`domain data gs://${BUCKET}/domains/${file} not found`)
+        renameSync(part, join(target, file))
+        console.log(`domain data ${file}: ${(statSync(join(target, file)).size / 1e6).toFixed(1)} MB`)
+      } catch (err) {
+        console.error(`domain data ${file} failed: ${err instanceof Error ? err.message : err}`)
+      }
+    }),
+  )
 }
 
 export function backup(reason: string): Promise<void> {

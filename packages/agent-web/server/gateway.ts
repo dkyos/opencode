@@ -11,10 +11,12 @@
  */
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import * as State from "./state"
+import { domainConfig, domainIds } from "./domains"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { randomBytes } from "node:crypto"
 import { existsSync, statSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, normalize, resolve, sep } from "node:path"
 
 const PORT = Number(process.env.PORT ?? 8080)
@@ -39,19 +41,34 @@ if (AUTH_DISABLED) console.warn("AUTH_DISABLED=1: IAP verification is off (local
 const password = process.env.OPENCODE_PASSWORD || randomBytes(32).toString("base64url")
 const upstream = `http://127.0.0.1:${OPENCODE_PORT}`
 const authorization = "Basic " + Buffer.from(`opencode:${password}`).toString("base64")
-// DEFAULT_MODEL ("provider/model", e.g. google-vertex/gemini-3.8-flash) becomes the server's default model,
-// unless OPENCODE_CONFIG_CONTENT is already set.
+// DEFAULT_MODEL ("provider/model", e.g. google-vertex/gemini-3.8-flash) becomes the server's default model.
+// OPENCODE_CONFIG_CONTENT, when set, replaces the config built here, domain packs included.
 const DEFAULT_MODEL = process.env.DEFAULT_MODEL ?? ""
 // MODELS: comma-separated "provider/model" allow list for the UI's model picker; empty shows every model.
 const MODELS = (process.env.MODELS ?? "")
   .split(",")
   .map((item) => item.trim())
   .filter(Boolean)
-const configContent =
-  process.env.OPENCODE_CONFIG_CONTENT ?? (DEFAULT_MODEL ? JSON.stringify({ model: DEFAULT_MODEL }) : undefined)
+// Domain packs (server/domains.ts). Their data comes from the state bucket unless DOMAIN_DATA_DIR already holds it.
+const DOMAINS_DIR = resolve(process.env.DOMAINS_DIR ?? join(import.meta.dir, "..", "domains"))
+const DOMAIN_DATA_DIR = resolve(process.env.DOMAIN_DATA_DIR ?? join(tmpdir(), "agent-domains"))
 
 // Saved workspace and sessions must be in place before opencode opens its database.
-await State.restore(WORKSPACE)
+await Promise.all([
+  State.restore(WORKSPACE),
+  process.env.DOMAIN_DATA_DIR
+    ? undefined
+    : State.fetchDomains(
+        domainIds(DOMAINS_DIR).map((id) => `${id}.sqlite`),
+        DOMAIN_DATA_DIR,
+      ),
+])
+const configContent =
+  process.env.OPENCODE_CONFIG_CONTENT ??
+  JSON.stringify({
+    ...(DEFAULT_MODEL ? { model: DEFAULT_MODEL } : {}),
+    ...domainConfig(DOMAINS_DIR, DOMAIN_DATA_DIR, State.dataDir()),
+  })
 await writeGlobalInstructions()
 
 /**
