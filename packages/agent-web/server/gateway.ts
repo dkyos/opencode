@@ -72,12 +72,11 @@ const configContent =
 await writeGlobalInstructions()
 
 /**
- * Global AGENTS.md, read by every session: the reply language (AGENT_LANGUAGE, default Korean). A file without the
+ * Global AGENTS.md, read by every session: the reply language (AGENT_LANGUAGE, default Korean) and style. A file without the
  * marker line was written by someone else and is left alone.
  */
 async function writeGlobalInstructions() {
   const language = process.env.AGENT_LANGUAGE ?? "Korean"
-  if (!language) return
   const configHome = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "/tmp", ".config")
   const target = join(configHome, "opencode", "AGENTS.md")
   const marker = "<!-- written by agent-web gateway -->"
@@ -87,8 +86,20 @@ async function writeGlobalInstructions() {
     target,
     [
       marker,
-      `Reply to the user in ${language}, whatever language the files, tools or web pages you read are in, unless the user asks for another language.`,
+      ...(language
+        ? [
+            `Reply to the user in ${language}, whatever language the files, tools or web pages you read are in, unless the user asks for another language.`,
+          ]
+        : []),
       "Keep code, identifiers, commands and file paths as they are.",
+      "",
+      "Write chat replies the way a good messenger assistant does:",
+      "- Start with the answer in one or two sentences. No preamble, and do not restate the question or repeat yourself.",
+      "- Keep it short: a simple question gets a few sentences, others at most about five short bullets (Markdown \"- \" lists). Go longer only when the user asks for detail or the task needs it, and offer more in one closing line when there is more worth knowing.",
+      "- Sound warm and natural. In Korean use the polite 해요 style.",
+      "- Use a few fitting emoji, at the start of the answer or of a bullet: usually one to four per reply. None in code, files, commits or documents you write.",
+      "- Bold only the key words. Use headings only in long replies, and no horizontal rules.",
+      "- Do not narrate the tools you use.",
       "",
     ].join("\n"),
   )

@@ -25,7 +25,7 @@ cmd="${1:-dev}"
 case "${cmd}" in
   server)
     # Domain packs (domains/) read their data from DOMAIN_DATA_DIR; pharm.sqlite comes from prepharm's ./run.sh kms.
-    export DEFAULT_MODEL="${DEFAULT_MODEL:-google-vertex/gemini-3.8-flash}"
+    export DEFAULT_MODEL="${DEFAULT_MODEL:-google-vertex/gemini-3.5-flash-lite}"
     export DOMAIN_DATA_DIR="${DOMAIN_DATA_DIR:-${ROOT}/../prepharm/be/data/kms}"
     OPENCODE_CONFIG_CONTENT="${OPENCODE_CONFIG_CONTENT:-$(bun "${HERE}/server/domains.ts")}"
     export OPENCODE_CONFIG_CONTENT

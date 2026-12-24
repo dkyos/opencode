@@ -82,6 +82,22 @@ describe("records", () => {
 })
 
 describe("check with records", () => {
+  test("words the warnings an answer may not leave out", () => {
+    health.save({ kind: "medicine", name: "와파린" })
+    health.save({ kind: "allergy", name: "소염진통제" })
+    health.save({ kind: "allergy", name: "땅콩" })
+    health.setPerson({ pregnancy: "pregnant" })
+    const said = pharm.check({ products: ["2", "3"], ingredients: ["모르는약"] }).must_say
+    expect(said).toEqual([
+      expect.stringMatching(/게보린정: 회수 이력/),
+      expect.stringMatching(/부루펜정.*알레르기로 기록된 소염진통제.*\(약사 미검수\)$/),
+      expect.stringMatching(/부루펜정.* \+ 와파린: .*상의하세요.*\(약사 미검수\)$/),
+      expect.stringMatching(/부루펜정.*임부 금기 성분\(이부프로펜\)/),
+      expect.stringMatching(/^ℹ️ 모르는약/),
+      expect.stringMatching(/^ℹ️ 땅콩 알레르기/),
+    ])
+    expect(pharm.info("3")?.must_say).toHaveLength(4)
+  })
   test("adds the medicines being taken, without being asked", () => {
     health.save({ kind: "medicine", name: "와파린" })
     health.save({ kind: "medicine", name: "게보린정", seq: "2", ended: "2020" })
@@ -95,6 +111,11 @@ describe("check with records", () => {
     health.save({ kind: "medicine", name: "게보린", seq: "2" })
     expect(pharm.check({}).pairs).toMatchObject([{ verdict: "avoid", findings: [{ kind: "same_ingredient" }] }])
     expect(pharm.check({ products: ["1"] }).items).toHaveLength(2)
+  })
+  test("says when the leaflet rules the medicine out for the age asked about", () => {
+    const said = (age: number) => pharm.info("3", { age, someone_else: true })?.must_say
+    expect(said(7)).toEqual(["⚠️ 부루펜정200밀리그램: 설명서에 만 12세 미만은 복용하지 말라고 적혀 있어요."])
+    expect(said(12)).toEqual([])
   })
   test("leaves the records out for someone else", () => {
     health.save({ kind: "medicine", name: "와파린" })

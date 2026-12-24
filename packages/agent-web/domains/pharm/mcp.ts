@@ -9,6 +9,15 @@ import { type CheckInput, openPharm } from "./pharm"
 
 const health = process.env.HEALTH_DB ? openHealth(process.env.HEALTH_DB) : undefined
 const pharm = openPharm(process.env.PHARM_DB ?? "", health)
+type PersonArgs = Pick<CheckInput, "age" | "pregnant" | "someone_else">
+const person = {
+  age: { type: "number", description: "Age in years, only if the user gave it now" },
+  pregnant: { type: "boolean", description: "Only if the user said so" },
+  someone_else: {
+    type: "boolean",
+    description: "True when the medicine is for another person (a child, a parent): leaves the user's records out",
+  },
+} as const
 const reply = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] })
 
 serveStdio(() => {
@@ -40,13 +49,14 @@ serveStdio(() => {
     {
       description:
         "Official information on one product: ingredients, efficacy, usage, cautions, interactions, side effects, DUR rules and recalls.",
-      inputSchema: fromJsonSchema<{ seq: string }>({
+      inputSchema: fromJsonSchema<{ seq: string } & PersonArgs>({
         type: "object",
-        properties: { seq: { type: "string", description: "Product seq from search" } },
+        properties: { seq: { type: "string", description: "Product seq from search" }, ...person },
         required: ["seq"],
       }),
     },
-    async (input) => reply(pharm.info(input.seq) ?? { error: `No product with seq ${input.seq}. Use search first.` }),
+    async (input) =>
+      reply(pharm.info(input.seq, input) ?? { error: `No product with seq ${input.seq}. Use search first.` }),
   )
   server.registerTool(
     "check",
@@ -62,13 +72,7 @@ serveStdio(() => {
             items: { type: "string" },
             description: "Ingredient names for medicines known only by ingredient, e.g. 와파린",
           },
-          age: { type: "number", description: "Age in years, only if the user gave it now" },
-          pregnant: { type: "boolean", description: "Only if the user said so" },
-          someone_else: {
-            type: "boolean",
-            description:
-              "True when the medicine is for another person (a child, a parent): leaves the user's records out",
-          },
+          ...person,
         },
       }),
     },

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import type {
   SessionMessageAssistant,
   SessionMessageAssistantTool,
@@ -7,6 +7,7 @@ import type {
 } from "@opencode/client"
 import { Markdown } from "./Markdown"
 import { basename, languageOf, useOpenArtifact } from "../artifacts"
+import { blocksOf, duration, warningsOf, type Block } from "../turns"
 
 export type MessageActions = {
   /** False while a turn runs: editing or regenerating then would race the agent. */
@@ -15,28 +16,12 @@ export type MessageActions = {
   onRetry: (message: SessionMessageAssistant) => void
 }
 
-type Props = {
-  message: SessionMessageInfo
-  live: boolean
-  /** The last assistant message of the thread: the only one offering regenerate. */
-  last?: boolean
-  actions?: MessageActions
-}
-
-export function MessageView({ message, live, last, actions }: Props) {
+/** Everything in a thread that is not a reply. */
+export function MessageView({ message, actions }: { message: SessionMessageInfo; actions?: MessageActions }) {
   if (message.type === "user") return <UserMessage message={message} actions={actions} />
-  if (message.type === "assistant") return <AssistantMessage message={message} live={live} last={last} actions={actions} />
   if (message.type === "shell") return <Notice text={`$ ${(message as { command?: string }).command ?? "shell"}`} />
   if (message.type === "compaction") return <Notice text="이전 대화를 요약했습니다" />
   return null
-}
-
-export function assistantText(message: SessionMessageAssistant): string {
-  return message.content
-    .filter((part) => part.type === "text")
-    .map((part) => (part as { text: string }).text)
-    .join("\n\n")
-    .trim()
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -147,61 +132,129 @@ function UserMessage({ message, actions }: { message: SessionMessageUser; action
   )
 }
 
-function AssistantMessage({
-  message,
+const MISSING = "ℹ️ 건강기록과 비교한 결과를 표시하지 못했어요. 복용 전에 약사에게 확인하세요."
+
+/** One reply: the work as a single line that opens, then the text, then one row of actions. */
+export function TurnView({
+  messages,
   live,
   last,
   actions,
 }: {
-  message: SessionMessageAssistant
+  messages: SessionMessageAssistant[]
   live: boolean
+  /** The newest reply of the thread: the only one offering regenerate. */
   last?: boolean
   actions?: MessageActions
 }) {
-  const empty = message.content.length === 0
-  const text = assistantText(message)
-  const done = !live && Boolean(message.time.completed || message.error)
+  const blocks = blocksOf(messages)
+  const text = blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n\n").trim()
+  const newest = messages[messages.length - 1]!
+  const tail = blocks[blocks.length - 1]
+  const errors = messages.flatMap((message) => (message.error ? [message.error.message] : []))
+  const warnings = warningsOf(messages)
+  const said = [...warnings.lines, ...(warnings.missing ? [MISSING] : [])]
+  // Between calls the newest block is a finished text while the agent goes on.
+  const between = tail?.kind === "text" && newest.finish === "tool-calls"
   return (
     <div className="row assistant">
-      {message.content.map((part, i) => {
-        if (part.type === "text") return part.text ? <Markdown key={i} text={part.text} /> : null
-        if (part.type === "reasoning") return <Reasoning key={i} text={part.text} />
-        return <ToolCard key={part.id || i} tool={part} />
-      })}
-      {empty && live ? <Thinking /> : null}
-      {message.error ? <div className="error-box">{message.error.message}</div> : null}
-      {done ? (
+      {blocks.map((block, i) => (
+        <Fragment key={block.key}>
+          {block.kind === "text" ? (
+            <Markdown text={block.text} streaming={live && block === tail && !newest.time.completed} />
+          ) : (
+            <Work block={block} live={live && block === tail} />
+          )}
+          {i === 0 && said.length ? (
+            <div className="must-say" role="note" aria-label="꼭 확인하세요">
+              <strong>꼭 확인하세요</strong>
+              {said.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
+          ) : null}
+        </Fragment>
+      ))}
+      {live && (!tail || between) ? <Thinking /> : null}
+      {errors.map((error, i) => (
+        <div key={i} className="error-box">
+          {error}
+        </div>
+      ))}
+      {!live && (text || errors.length) ? (
         <div className="actions">
-          {text ? <CopyButton text={text} /> : null}
+          {text ? <CopyButton text={[...said, text].join("\n\n")} /> : null}
           {last && actions ? (
             <button
               className="action"
-              title="다시 생성"
+              title={`다시 생성 (${newest.model.id})`}
               aria-label="다시 생성"
               disabled={!actions.enabled}
-              onClick={() => actions.onRetry(message)}
+              onClick={() => actions.onRetry(newest)}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
                 <path d="M13 8a5 5 0 11-1.5-3.5M13 2.5v3h-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
           ) : null}
-          <span className="action-model">{message.model.id}</span>
         </div>
       ) : null}
     </div>
   )
 }
 
-function Reasoning({ text }: { text: string }) {
+/** While running: what happens now. Afterwards: how long it took. Opens to the reasoning and every tool call. */
+function Work({ block, live }: { block: Extract<Block, { kind: "work" }>; live: boolean }) {
   const [open, setOpen] = useState(false)
-  if (!text.trim()) return null
+  const openArtifact = useOpenArtifact()
+  const running = block.parts.findLast(
+    (part) => part.type === "tool" && (part.state.status === "running" || part.state.status === "streaming"),
+  )
+  const newest = block.parts[block.parts.length - 1]
+  // Most tools finish at once and the model then reads the result, so that is what the line says most of the time.
+  const status =
+    running?.type === "tool"
+      ? `${toolLabel(running.name)} 중`
+      : newest?.type === "tool" && newest.name !== "skill"
+        ? `${toolLabel(newest.name)} 결과를 살펴보는 중`
+        : "생각 중"
+  const written = new Set(
+    block.parts.flatMap((part) =>
+      part.type === "tool" && part.name !== "read" && part.state.status === "completed" ? (toolPath(part) ?? []) : [],
+    ),
+  )
   return (
-    <div className={`reasoning ${open ? "open" : ""}`}>
-      <button className="disclosure" onClick={() => setOpen(!open)}>
-        <Chevron open={open} /> 생각 과정
+    <div className="work">
+      <button className="work-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={live ? "shimmer" : ""} role={live ? "status" : undefined}>
+          {live ? status : `${duration(block.ended - block.started)} 동안 생각함`}
+        </span>
+        <Chevron open={open} />
       </button>
-      {open ? <div className="reasoning-body">{text}</div> : null}
+      {open ? (
+        <div className="work-steps">
+          {block.parts.map((part, i) =>
+            part.type === "reasoning" ? (
+              <Markdown key={i} text={part.text} />
+            ) : (
+              <ToolStep key={part.id || i} tool={part} />
+            ),
+          )}
+        </div>
+      ) : null}
+      {written.size ? (
+        <div className="work-files">
+          {[...written].map((path) => (
+            <button
+              key={path}
+              className="tool-open"
+              onClick={() => openArtifact({ id: `file:${path}`, title: basename(path), path, language: languageOf(path) })}
+            >
+              {basename(path)} 열기
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -220,11 +273,21 @@ const TOOL_LABELS: Record<string, string> = {
   websearch: "웹 검색",
   task: "하위 작업",
   todowrite: "할 일 정리",
+  skill: "지침 확인",
+  pharm_search: "약 검색",
+  pharm_info: "약 정보 확인",
+  pharm_check: "함께 먹는 약 확인",
+  pharm_health_get: "건강기록 확인",
+  pharm_health_save: "건강기록 저장",
+  pharm_health_person: "건강기록 저장",
+  pharm_health_delete: "건강기록 삭제",
 }
+
+const toolLabel = (name: string) => TOOL_LABELS[name] ?? `${name.replace(/_/g, " ")} 실행`
 
 function toolSummary(tool: SessionMessageAssistantTool): string {
   const input = tool.state.status === "streaming" ? {} : (tool.state.input as Record<string, unknown>)
-  const pick = ["command", "filePath", "path", "pattern", "url", "query", "description"]
+  const pick = ["command", "filePath", "path", "pattern", "url", "query", "name", "description"]
   for (const key of pick) {
     const value = input[key]
     if (typeof value === "string" && value) return value.length > 90 ? value.slice(0, 90) + "…" : value
@@ -250,30 +313,19 @@ function toolPath(tool: SessionMessageAssistantTool): string | undefined {
   return typeof path === "string" && path ? path : undefined
 }
 
-function ToolCard({ tool }: { tool: SessionMessageAssistantTool }) {
+function ToolStep({ tool }: { tool: SessionMessageAssistantTool }) {
   const [open, setOpen] = useState(false)
-  const openArtifact = useOpenArtifact()
-  const path = tool.state.status === "completed" ? toolPath(tool) : undefined
   const status = tool.state.status
-  const label = TOOL_LABELS[tool.name] ?? tool.name
   const summary = toolSummary(tool)
   const output = open ? toolOutput(tool) : ""
   return (
-    <div className={`tool ${status}`}>
-      <button className="tool-head" onClick={() => setOpen(!open)}>
+    <div className="tool">
+      <button className="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={`dot ${status}`} />
-        <span className="tool-name">{label}</span>
+        <span className="tool-name">{toolLabel(tool.name)}</span>
         {summary ? <span className="tool-summary">{summary}</span> : null}
         <Chevron open={open} />
       </button>
-      {path ? (
-        <button
-          className="tool-open"
-          onClick={() => openArtifact({ id: `file:${path}`, title: basename(path), path, language: languageOf(path) })}
-        >
-          {basename(path)} 열기
-        </button>
-      ) : null}
       {open ? (
         <div className="tool-body">
           {status !== "streaming" ? (
@@ -292,10 +344,8 @@ function Notice({ text }: { text: string }) {
 
 export function Thinking() {
   return (
-    <div className="thinking" aria-label="응답 중">
-      <span />
-      <span />
-      <span />
+    <div className="shimmer" role="status">
+      생각 중
     </div>
   )
 }

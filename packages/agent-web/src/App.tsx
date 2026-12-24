@@ -7,11 +7,12 @@ import { ArtifactPanel } from "./components/ArtifactPanel"
 import { Settings } from "./components/Settings"
 import { ProjectList, ProjectPage } from "./components/Projects"
 import { useProjects } from "./projects"
+import { groupTurns } from "./turns"
 import { loadSettings } from "./settings"
 import { useConversation, useModels, useSessions } from "./store"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment } from "./components/Composer"
-import { MessageView, Thinking, type MessageActions } from "./components/Message"
+import { MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
 /** #/s/<session>, #/projects, #/p/<project>, or the new-chat screen. */
@@ -56,14 +57,6 @@ function useMedia(query: string): boolean {
   return match
 }
 
-function greeting(): string {
-  const hour = new Date().getHours()
-  if (hour < 6) return "늦은 시간까지 수고가 많아요"
-  if (hour < 12) return "좋은 아침이에요"
-  if (hour < 18) return "좋은 오후예요"
-  return "좋은 저녁이에요"
-}
-
 export function App() {
   const [route, go, goProject] = useRoute()
   const sessionID = route.session
@@ -77,6 +70,7 @@ export function App() {
   const [error, setError] = useState<string>()
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const [away, setAway] = useState(false)
 
   // Side panel: closed, the artifact and file list (nothing open), one version of a conversation artifact (key and
   // index; "latest" follows new versions as they arrive), or a loose artifact such as a file from the browser.
@@ -129,6 +123,7 @@ export function App() {
 
   useEffect(() => {
     pinned.current = true
+    setAway(false)
     setError(undefined)
     setPanel((current) => (current?.key || (current?.artifact && !current.artifact.path) ? undefined : current))
   }, [sessionID])
@@ -252,7 +247,8 @@ export function App() {
   const visible = conversation.messages.filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction")
   const last = visible[visible.length - 1]
   const waiting = conversation.busy && (!last || last.type === "user")
-  const lastAssistant = [...visible].reverse().find((m) => m.type === "assistant")
+  const entries = groupTurns(visible)
+  const lastTurn = entries.findLast((entry) => entry.kind === "turn")
   const empty = !sessionID
   const projectChats = pageProject ? sessions.filter((s) => s.location.directory === pageProject.directory) : []
 
@@ -279,7 +275,7 @@ export function App() {
           <span>웹 검색</span>
         </button>
       }
-      placeholder={pageProject ? `${pageProject.name}에서 새 대화 시작` : empty ? "무엇을 도와드릴까요?" : "답장하기…"}
+      placeholder={pageProject ? `${pageProject.name}에서 새 대화 시작` : "무엇이든 물어보세요"}
     />
   )
 
@@ -418,10 +414,7 @@ export function App() {
           <section className="welcome">
             <div className="welcome-inner">
               <h1 className="welcome-title">
-                <span className="spark" aria-hidden>
-                  ✦
-                </span>
-                {greeting()}
+                무엇을 도와드릴까요?
               </h1>
               {composer}
               {error ? <div className="error-box">{error}</div> : null}
@@ -438,18 +431,23 @@ export function App() {
               onScroll={(e) => {
                 const el = e.currentTarget
                 pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+                setAway(!pinned.current)
               }}
             >
               <div className="thread">
-                {visible.map((message) => (
-                  <MessageView
-                    key={message.id}
-                    message={message}
-                    live={conversation.busy && message === last}
-                    last={message === lastAssistant}
-                    actions={actions}
-                  />
-                ))}
+                {entries.map((entry) =>
+                  entry.kind === "turn" ? (
+                    <TurnView
+                      key={entry.key}
+                      messages={entry.messages}
+                      live={conversation.busy && entry === entries.at(-1)}
+                      last={entry === lastTurn}
+                      actions={actions}
+                    />
+                  ) : (
+                    <MessageView key={entry.key} message={entry.message} actions={actions} />
+                  ),
+                )}
                 {waiting ? (
                   <div className="row assistant">
                     <Thinking />
@@ -462,8 +460,20 @@ export function App() {
               </div>
             </div>
             <div className="dock">
+              {away ? (
+                <button
+                  className="to-bottom"
+                  title="맨 아래로"
+                  aria-label="맨 아래로"
+                  onClick={() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" })}
+                >
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+                    <path d="M8 3v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              ) : null}
               {composer}
-              <div className="disclaimer">에이전트는 실수를 할 수 있습니다. 중요한 변경은 직접 확인하세요.</div>
+              <div className="disclaimer">에이전트는 실수를 할 수 있습니다. 중요한 정보는 직접 확인하세요.</div>
             </div>
           </>
         )}

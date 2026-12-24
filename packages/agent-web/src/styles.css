@@ -1,15 +1,16 @@
 :root {
-  --bg: #f7f5f0;
-  --bg-sidebar: #efece4;
+  --bg: #ffffff;
+  --bg-sidebar: #f9f9f9;
   --surface: #ffffff;
-  --surface-muted: #ebe7dd;
-  --border: #dcd6c8;
-  --border-strong: #c9c1ae;
-  --text: #2b2a26;
-  --text-muted: #6f6b61;
-  --text-faint: #9a958a;
-  --accent: #2f5d50;
-  --accent-text: #f4f1ea;
+  --surface-muted: #f4f4f4;
+  --border: #e5e5e5;
+  --border-strong: #cdcdcd;
+  --text: #0d0d0d;
+  --text-muted: #5d5d5d;
+  --text-faint: #8f8f8f;
+  --accent: #0d0d0d;
+  --accent-text: #ffffff;
+  --link: #0b6bcb;
   --danger: #a5402d;
   --ok: #3f7a4f;
   --warn: #b07a1e;
@@ -18,10 +19,10 @@
      Latin serif with Hangul falling back to Pretendard. */
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   --font-serif: "Source Serif 4 Variable", "Pretendard Variable", Georgia, "Apple SD Gothic Neo", serif;
-  /* Claude style (default): serif replies and headings. ChatGPT style: sans everywhere. */
+  /* Replies and headings follow the font setting; sans is its default. */
   --font-reply: var(--font-serif);
   --font-display: var(--font-serif);
-  --reply-size: 16.5px;
+  --reply-size: 16px;
   --font-mono: ui-monospace, "D2Coding", "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
@@ -43,17 +44,18 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #262624;
-    --bg-sidebar: #1f1f1d;
-    --surface: #30302d;
-    --surface-muted: #393935;
-    --border: #3f3e3a;
-    --border-strong: #55534d;
-    --text: #ecebe6;
-    --text-muted: #a9a69c;
-    --text-faint: #7c7a72;
-    --accent: #7fb3a2;
-    --accent-text: #1b1b19;
+    --bg: #212121;
+    --bg-sidebar: #181818;
+    --surface: #303030;
+    --surface-muted: #2f2f2f;
+    --border: #3d3d3d;
+    --border-strong: #5a5a5a;
+    --text: #ececec;
+    --text-muted: #b4b4b4;
+    --text-faint: #8f8f8f;
+    --accent: #ffffff;
+    --accent-text: #0d0d0d;
+    --link: #7ab7ff;
     --danger: #e0806b;
     --ok: #86c193;
     --warn: #e0b562;
@@ -62,17 +64,18 @@
   }
 }
 :root[data-theme="dark"] {
-  --bg: #262624;
-  --bg-sidebar: #1f1f1d;
-  --surface: #30302d;
-  --surface-muted: #393935;
-  --border: #3f3e3a;
-  --border-strong: #55534d;
-  --text: #ecebe6;
-  --text-muted: #a9a69c;
-  --text-faint: #7c7a72;
-  --accent: #7fb3a2;
-  --accent-text: #1b1b19;
+  --bg: #212121;
+  --bg-sidebar: #181818;
+  --surface: #303030;
+  --surface-muted: #2f2f2f;
+  --border: #3d3d3d;
+  --border-strong: #5a5a5a;
+  --text: #ececec;
+  --text-muted: #b4b4b4;
+  --text-faint: #8f8f8f;
+  --accent: #ffffff;
+  --accent-text: #0d0d0d;
+  --link: #7ab7ff;
   --danger: #e0806b;
   --ok: #86c193;
   --warn: #e0b562;
@@ -328,7 +331,6 @@ button:disabled {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 60ch;
 }
 .scroller {
   flex: 1;
@@ -347,10 +349,10 @@ button:disabled {
   display: flex;
 }
 .bubble {
-  max-width: 85%;
+  max-width: 70%;
   background: var(--surface-muted);
-  border-radius: 16px;
-  padding: 10px 16px;
+  border-radius: 22px;
+  padding: 10px 18px;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -399,6 +401,8 @@ button:disabled {
   color: var(--text-faint);
 }
 .user-actions {
+  /* Shown on hover only, so it takes less of the gap before the reply. */
+  margin-bottom: -20px;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -417,11 +421,6 @@ button:disabled {
 .action:hover:not(:disabled) {
   background: var(--surface-muted);
   color: var(--text);
-}
-.action-model {
-  margin-left: 6px;
-  font-size: 12px;
-  color: var(--text-faint);
 }
 .edit-box {
   width: min(100%, 640px);
@@ -492,7 +491,7 @@ button:disabled {
   font-size: 1.05em;
 }
 .markdown a {
-  color: var(--accent);
+  color: var(--link);
   text-underline-offset: 2px;
 }
 .markdown code {
@@ -543,27 +542,96 @@ button:disabled {
   margin: 20px 0;
 }
 
-/* Tools and reasoning */
-.tool,
-.reasoning {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: 13.5px;
-  overflow: hidden;
+/* The work behind a reply: one line that opens to its steps */
+.work {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14.5px;
 }
-.tool-head,
-.disclosure {
+.work-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  color: var(--text-muted);
+}
+.work-head:hover {
+  color: var(--text);
+}
+.work-steps {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: 4px;
+  padding-left: 14px;
+  border-left: 2px solid var(--border);
+}
+.work-steps .markdown {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.work-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.must-say {
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+.must-say p {
+  margin: 4px 0 0;
+}
+.shimmer {
+  align-self: flex-start;
+  font-size: 14.5px;
+  color: transparent;
+  background: linear-gradient(90deg, var(--text-faint) 35%, var(--text) 50%, var(--text-faint) 65%) 0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: shimmer 1.8s linear infinite;
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.markdown.streaming > :last-child:not(.code-block, table, ul, ol)::after,
+.markdown.streaming > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.tool {
+  font-size: 13.5px;
+}
+.tool-head {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 12px;
+  padding: 3px 0;
   text-align: left;
   color: var(--text-muted);
 }
-.tool-head:hover,
-.disclosure:hover {
+.tool-head:hover {
   color: var(--text);
 }
 .tool-name {
@@ -606,14 +674,15 @@ button:disabled {
 .chevron.open {
   transform: rotate(90deg);
 }
-.disclosure .chevron {
+.work-head .chevron {
   margin-left: 0;
 }
 .tool-body {
-  border-top: 1px solid var(--border);
+  margin: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
-.tool-body pre,
-.reasoning-body {
+.tool-body pre {
   margin: 0;
   padding: 10px 12px;
   font-family: var(--font-mono);
@@ -630,49 +699,12 @@ button:disabled {
 .tool-output {
   border-top: 1px dashed var(--border);
 }
-.reasoning-body {
-  font-family: var(--font-sans);
-  color: var(--text-muted);
-  border-top: 1px solid var(--border);
-}
-
 .notice {
   align-self: center;
   font-size: 12.5px;
   color: var(--text-faint);
 }
 
-.thinking {
-  display: flex;
-  gap: 5px;
-  padding: 6px 2px;
-}
-.thinking span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.35;
-  animation: blink 1.2s infinite ease-in-out;
-}
-.thinking span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.thinking span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-@keyframes blink {
-  0%,
-  80%,
-  100% {
-    opacity: 0.25;
-    transform: translateY(0);
-  }
-  40% {
-    opacity: 0.9;
-    transform: translateY(-2px);
-  }
-}
 @keyframes pulse {
   50% {
     opacity: 0.4;
@@ -738,8 +770,23 @@ button:disabled {
 
 /* Composer */
 .dock {
+  position: relative;
   flex: none;
   padding: 0 24px 14px;
+}
+.to-bottom {
+  position: absolute;
+  top: -46px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 .dock .composer {
   max-width: 768px;
@@ -750,9 +797,9 @@ button:disabled {
   max-width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 28px;
   box-shadow: var(--shadow);
-  padding: 14px 14px 10px 18px;
+  padding: 14px 12px 10px 20px;
   transition: border-color 0.15s ease;
 }
 .composer:focus-within {
@@ -888,7 +935,7 @@ button:disabled {
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: 50%;
   background: var(--accent);
   color: var(--accent-text);
 }
@@ -923,14 +970,10 @@ button:disabled {
 .welcome-title {
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: clamp(28px, 4vw, 40px);
+  font-size: clamp(24px, 3vw, 30px);
   letter-spacing: -0.01em;
   text-align: center;
   margin: 0 0 12px;
-}
-.spark {
-  color: var(--accent);
-  margin-right: 12px;
 }
 .hint {
   text-align: center;
@@ -975,9 +1018,9 @@ button:disabled {
   font-size: 13px;
 }
 .tool-toggle.on {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  border-color: color-mix(in srgb, var(--link) 35%, transparent);
+  background: color-mix(in srgb, var(--link) 10%, transparent);
+  color: var(--link);
 }
 
 /* Modal */
@@ -1685,7 +1728,7 @@ button:disabled {
     gap: 18px;
   }
   .bubble {
-    max-width: 90%;
+    max-width: 82%;
     padding: 9px 14px;
   }
   .markdown {
@@ -1699,8 +1742,8 @@ button:disabled {
     padding: 0 10px calc(8px + env(safe-area-inset-bottom));
   }
   .composer {
-    border-radius: 18px;
-    padding: 10px 10px 8px 14px;
+    border-radius: 24px;
+    padding: 12px 10px 8px 18px;
   }
   .composer textarea {
     max-height: 40vh;
@@ -1757,8 +1800,7 @@ button:disabled {
     flex: 1 1 auto;
     height: 40px;
   }
-  .tool-body pre,
-  .reasoning-body {
+  .tool-body pre {
     max-height: 50vh;
   }
 }
@@ -1787,5 +1829,13 @@ button:disabled {
   .connector-form input,
   .edit-box textarea {
     font-size: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    color: var(--text-muted);
+    background: none;
   }
 }

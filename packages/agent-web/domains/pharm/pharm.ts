@@ -191,13 +191,16 @@ export function openPharm(path: string, health?: Health) {
     return { data_date: dataDate, products }
   }
 
-  function info(seq: string) {
+  function info(seq: string, person: Omit<CheckInput, "products" | "ingredients"> = {}) {
     const product = bySeq.get(seq)
     if (!product) return undefined
     const ingredients = ingredientRows.all(seq)
     const guide = guides.get(seq)
     const own = itemOf(product)
+    const checked = check({ ...person, products: [seq] })
     return {
+      must_say: checked.must_say,
+      for_you: { pairs: checked.pairs, items: checked.items, you: checked.you },
       ...product,
       ingredients: ingredients.map((row) => ({
         name: row.name,
@@ -217,16 +220,9 @@ export function openPharm(path: string, health?: Health) {
         })),
       ),
       recalls: recalls.all(seq),
-      ...(hasRecords() ? { for_you: check({ products: [seq] }) } : {}),
       data_date: dataDate,
       notice: NOTICE,
     }
-  }
-
-  function hasRecords() {
-    if (!health) return false
-    const { person, ...lists } = health.profile()
-    return Boolean(person.birth || person.pregnancy) || Object.values(lists).some((list) => list.length > 0)
   }
 
   function itemOf(product: Product): Item {
@@ -301,6 +297,17 @@ export function openPharm(path: string, health?: Health) {
     return [guide.warning, guide.caution, guide.interaction]
       .flatMap((text) => (text ?? "").split(/(?<=[다오]\.)\s*|\n+/))
       .filter((sentence) => normalize(sentence).includes(stem))
+  }
+
+  /** The leaflet's age limit ("만 12세 미만") when it tells people of this age not to take the medicine. */
+  function tooYoung(item: Item, person: Person) {
+    const guide = guides.get(item.seq ?? "")
+    if (!guide || !person.ages) return undefined
+    return [guide.warning, guide.caution]
+      .flatMap((text) => (text ?? "").split(/(?<=[다오]\.)\s*|\n+/))
+      .filter((sentence) => /(복용|사용|투여)하지 마십시오/.test(sentence))
+      .flatMap((sentence) => sentence.match(/(만\s*)?\d+\s*(세|개월)\s*(미만|이하)/g) ?? [])
+      .find((limit) => person.ages!.some((age) => inAgeRange(limit, age)))
   }
 
   /** What a medicine means for this person's allergies and conditions. */
@@ -446,34 +453,40 @@ export function openPharm(path: string, health?: Health) {
         }
       }),
     )
+    const details = items.map((item) => ({
+      name: item.label,
+      ingredients: item.bases,
+      ...(item.recorded ? { recorded: true } : {}),
+      ...(profile ? { for_you: personal(item, allergies, conditions), your_records: related(item, profile) } : {}),
+      too_young: tooYoung(item, person),
+      // What the leaflet says about other medicines, for pairs the tables miss.
+      leaflet_interactions: item.seq ? (guides.get(item.seq)?.interaction ?? null) : null,
+      not_in_dur: item.dur.size === 0,
+      cautions: unique(
+        ownRules(item).flatMap((row) => {
+          const applies = appliesTo(row, person)
+          if (applies === false || row.kind === "dose" || row.kind === "period") return []
+          return [
+            {
+              kind: row.kind,
+              ingredient: row.name,
+              detail: row.detail,
+              reason: row.reason,
+              form: row.form,
+              applies: applies ?? "unknown",
+            },
+          ]
+        }),
+      ),
+      recalls: item.seq ? recalls.all(item.seq) : [],
+    }))
+    const unchecked = allergies
+      .filter((record) => !recordItem(record) && !FAMILIES.some((family) => family.name.test(record.name)))
+      .map((record) => record.name)
     return {
+      must_say: mustSay(pairs, details, unresolved, unchecked),
       pairs,
-      items: items.map((item) => ({
-        name: item.label,
-        ingredients: item.bases,
-        ...(item.recorded ? { recorded: true } : {}),
-        ...(profile ? { for_you: personal(item, allergies, conditions), your_records: related(item, profile) } : {}),
-        // What the leaflet says about other medicines, for pairs the tables miss.
-        leaflet_interactions: item.seq ? (guides.get(item.seq)?.interaction ?? null) : null,
-        not_in_dur: item.dur.size === 0,
-        cautions: unique(
-          ownRules(item).flatMap((row) => {
-            const applies = appliesTo(row, person)
-            if (applies === false || row.kind === "dose" || row.kind === "period") return []
-            return [
-              {
-                kind: row.kind,
-                ingredient: row.name,
-                detail: row.detail,
-                reason: row.reason,
-                form: row.form,
-                applies: applies ?? "unknown",
-              },
-            ]
-          }),
-        ),
-        recalls: item.seq ? recalls.all(item.seq) : [],
-      })),
+      items: details,
       unresolved,
       ...(profile
         ? {
@@ -482,9 +495,7 @@ export function openPharm(path: string, health?: Health) {
               allergies: allergies.map((record) => ({ name: record.name, detail: record.detail })),
               conditions: conditions.map((record) => ({ name: record.name, detail: record.detail })),
             },
-            unchecked_allergies: allergies
-              .filter((record) => !recordItem(record) && !FAMILIES.some((family) => family.name.test(record.name)))
-              .map((record) => record.name),
+            unchecked_allergies: unchecked,
           }
         : {}),
       data_date: dataDate,
@@ -503,6 +514,71 @@ export function openPharm(path: string, health?: Health) {
 
   return { search, info, check, recognize, hasProduct: (seq: string) => bySeq.has(seq), close: () => db.close() }
 }
+
+type Checked = {
+  pairs: { a: string; b: string; findings: Finding[] }[]
+  details: {
+    name: string
+    for_you?: Finding[]
+    too_young?: string
+    cautions: {
+      kind: string
+      ingredient: string
+      detail: string | null
+      form: string | null
+      applies: true | string
+    }[]
+    recalls: { reason: string }[]
+  }[]
+}
+
+/**
+ * The warnings nobody may miss, as finished sentences. The web UI shows them itself (src/turns.ts): fast models drop
+ * findings and the unreviewed mark even when told to copy them.
+ */
+function mustSay(pairs: Checked["pairs"], details: Checked["details"], unresolved: string[], unchecked: string[]) {
+  const short = (name: string) => name.replace(/\([^()]*\)/g, "").trim()
+  const mark = (finding: Finding) => (finding.reviewed ? "" : " (약사 미검수)")
+  return [
+    ...details.flatMap((item) => [
+      ...(item.for_you ?? [])
+        .filter((finding) => finding.kind === "allergy")
+        .map((finding) => `⚠️ ${short(item.name)}: ${finding.text}${mark(finding)}`),
+      ...(item.too_young ? [`⚠️ ${short(item.name)}: 설명서에 ${item.too_young}은 복용하지 말라고 적혀 있어요.`] : []),
+      ...(item.recalls[0] ? [`⚠️ ${short(item.name)}: 회수 이력이 있어요 (${item.recalls[0].reason}).`] : []),
+    ]),
+    ...pairs.flatMap((pair) => {
+      const worst =
+        pair.findings.find((finding) => finding.verdict === "avoid" && finding.reviewed) ??
+        pair.findings.find((finding) => finding.verdict === "avoid") ??
+        pair.findings[0]
+      if (!worst) return []
+      const why = worst.kind === "interaction" ? "설명서에 병용 주의 문구가 있어요" : worst.text.replace(/\.$/, "")
+      const advice = worst.verdict === "avoid" ? "함께 복용하지 마세요" : "함께 복용하기 전에 의사나 약사와 상의하세요"
+      return [`⚠️ ${short(pair.a)} + ${short(pair.b)}: ${advice}. ${why}.${mark(worst)}`]
+    }),
+    ...details.flatMap((item) => [
+      ...(item.for_you ?? [])
+        .filter((finding) => finding.kind === "condition")
+        .slice(0, 1)
+        .map((finding) => `⚠️ ${short(item.name)}: ${finding.text}`),
+      ...item.cautions
+        .filter((caution) => caution.applies === true)
+        .map((caution) => {
+          const what = `${CAUTIONS[caution.kind] ?? "주의"} 성분(${caution.ingredient})`
+          const detail = caution.detail ? ` (${caution.detail})` : ""
+          // The data does not say which form a product is, so a rule for some forms stays conditional.
+          return caution.form
+            ? `⚠️ ${short(item.name)}: ${caution.form} 제형이면 ${what}이에요.${detail}`
+            : `⚠️ ${short(item.name)}: ${what}이에요.${detail}`
+        }),
+    ]),
+    ...unresolved.map((name) => `ℹ️ ${name}: 데이터에서 성분을 찾지 못해 확인하지 못했어요.`),
+    ...unchecked.map((name) => `ℹ️ ${name} 알레르기: 성분과 비교하지 못했어요.`),
+  ].filter((line, index, all) => all.indexOf(line) === index)
+}
+
+const CAUTIONS: Record<string, string> = { age: "연령 금기", elderly: "노인 주의", pregnancy: "임부 금기" }
 
 /** Whether a DUR rule concerns this person; undefined when the age or pregnancy it depends on is not known. */
 function appliesTo(row: Dur, person: Person) {

@@ -4,8 +4,8 @@ export type TextSize = "sm" | "md" | "lg"
 export type Theme = "system" | "light" | "dark"
 export type Settings = { font: ReplyFont; size: TextSize; theme: Theme }
 
-const KEY = "agent.settings"
-const DEFAULTS: Settings = { font: "serif", size: "md", theme: "system" }
+const KEY = "agent.settings.v2"
+const DEFAULTS: Settings = { font: "sans", size: "md", theme: "system" }
 
 export const FONTS: { value: ReplyFont; name: string; note: string; family: string }[] = [
   { value: "serif", name: "Source Serif 4", note: "세리프 · 한글은 Pretendard", family: '"Source Serif 4 Variable", "Pretendard Variable", serif' },
@@ -17,8 +17,9 @@ export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Settings> | null
     if (saved) return { ...DEFAULTS, ...saved }
-    // The first version stored only a font style under another key.
-    if (localStorage.getItem("agent.font") === "chatgpt") return { ...DEFAULTS, font: "sans" }
+    // The earlier key was written on every load, so its font is the old serif default rather than a choice.
+    const old = JSON.parse(localStorage.getItem("agent.settings") ?? "null") as Partial<Settings> | null
+    if (old) return { ...DEFAULTS, ...old, font: old.font === "system" ? "system" : "sans" }
   } catch {
     // Unreadable storage: defaults.
   }

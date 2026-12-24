@@ -49,7 +49,7 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
 | Image | Artifact Registry `<region>-docker.pkg.dev/<project>/agent/web` |
 | Build | `deploy/cloudbuild.yaml` (context: repository root, `.gcloudignore`) using `deploy/Dockerfile` |
 | IAM | `gcp-infra` layout: build as `app-deployer@`, runtime as `agent-run@` |
-| Model | Gemini on Vertex AI via the runtime SA (`roles/aiplatform.user`), default `google-vertex/gemini-3.8-flash`, location `global` |
+| Model | Gemini on Vertex AI via the runtime SA (`roles/aiplatform.user`), default `google-vertex/gemini-3.5-flash-lite`, location `global` |
 | Other providers | add a secret `agent--<NAME>` and a `--set-secrets` line in `deploy/cloudbuild.yaml` |
 
 ### Limits

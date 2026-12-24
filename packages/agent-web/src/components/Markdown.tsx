@@ -1,25 +1,7 @@
 import { useMemo } from "react"
-import { marked } from "marked"
 import DOMPurify from "dompurify"
-import { titleOf, useOpenArtifact, worthOpening } from "../artifacts"
-
-const escape = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-
-// Code blocks get a header with the language, copy, and (for long or renderable code) open-in-panel.
-marked.use({
-  gfm: true,
-  breaks: false,
-  renderer: {
-    code({ text, lang }) {
-      const language = (lang ?? "").trim().split(/\s+/)[0] ?? ""
-      const open = worthOpening(language, text)
-        ? `<button class="code-btn" data-act="open">열기</button>`
-        : ""
-      return `<div class="code-block"><div class="code-head"><span>${escape(language || "code")}</span>${open}<button class="code-btn" data-act="copy">복사</button></div><pre><code data-lang="${escape(language)}">${escape(text)}</code></pre></div>`
-    },
-  },
-})
+import { titleOf, useOpenArtifact } from "../artifacts"
+import { renderMarkdown } from "../markdown"
 
 // Links from model output open in a new tab and never get the opener.
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
@@ -31,12 +13,12 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 
 let counter = 0
 
-export function Markdown({ text }: { text: string }) {
-  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { async: false }) as string), [text])
+export function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  const html = useMemo(() => DOMPurify.sanitize(renderMarkdown(text)), [text])
   const open = useOpenArtifact()
   return (
     <div
-      className="markdown"
+      className={`markdown${streaming ? " streaming" : ""}`}
       dangerouslySetInnerHTML={{ __html: html }}
       onClick={(e) => {
         const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]")

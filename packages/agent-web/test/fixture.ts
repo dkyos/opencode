@@ -33,7 +33,7 @@ export function seedPharm(path: string) {
   ('age', 'D1', NULL, '아세트아미노펜', NULL, NULL, NULL, '12세 미만', NULL, '서방정', NULL),
   ('pregnancy', 'D3', NULL, '이부프로펜', NULL, NULL, NULL, '2등급', NULL, NULL, NULL)`)
   seed.run(
-    "INSERT INTO guide VALUES ('3', '두통', '1회 1정', NULL, '신장질환 환자는 상의하십시오.', '항응고제와 상의', NULL, NULL, '2026-01-01')",
+    "INSERT INTO guide VALUES ('3', '두통', '1회 1정', NULL, '만 12세 미만의 소아는 이 약을 복용하지 마십시오. 신장질환 환자는 상의하십시오.', '항응고제와 상의', NULL, NULL, '2026-01-01')",
   )
   seed.run("INSERT INTO recall VALUES ('2', '게보린정', '삼진제약(주)', '품질부적합', '20260101')")
   seed.run(
