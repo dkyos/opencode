@@ -68,6 +68,9 @@ const configContent =
   process.env.OPENCODE_CONFIG_CONTENT ??
   JSON.stringify({
     ...(DEFAULT_MODEL ? { model: DEFAULT_MODEL } : {}),
+    // Without a choice opencode asks for one in a form, which this UI does not show: the search then waits a minute
+    // and is cancelled. "random" is what the form's "Allow" picks; the user switches search off per chat.
+    websearch: { provider: "random" },
     ...domainConfig(DOMAINS_DIR, DOMAIN_DATA_DIR, State.dataDir()),
   })
 await writeGlobalInstructions()

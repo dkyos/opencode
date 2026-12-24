@@ -594,18 +594,14 @@ button:disabled {
 .shimmer {
   align-self: flex-start;
   font-size: 14.5px;
-  color: transparent;
-  background: linear-gradient(90deg, var(--text-faint) 35%, var(--text) 50%, var(--text-faint) 65%) 0 0 / 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: shimmer 1.8s linear infinite;
+  /* A real text color, not a gradient clipped to the text: Samsung Internet's dark mode darkens gradients, which made
+     the text invisible. */
+  color: var(--text);
+  animation: shimmer 1.8s ease-in-out infinite;
 }
 @keyframes shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
+  50% {
+    opacity: 0.45;
   }
 }
 .markdown.streaming > :last-child:not(.code-block, table, ul, ol)::after,
@@ -1991,6 +1987,5 @@ button:disabled {
   .shimmer {
     animation: none;
     color: var(--text-muted);
-    background: none;
   }
 }
