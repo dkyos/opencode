@@ -32,6 +32,7 @@ case "${cmd}" in
     exec bun run --cwd "${ROOT}/packages/cli" src/index.ts serve --hostname 127.0.0.1 --port 4096
     ;;
   dev)
+    export DOMAIN_DATA_DIR="${DOMAIN_DATA_DIR:-${ROOT}/../prepharm/be/data/kms}"
     cd "${HERE}" && exec bun run dev
     ;;
   build)

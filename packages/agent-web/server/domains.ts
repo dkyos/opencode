@@ -2,6 +2,7 @@
  * Domain packs: each folder in domains/ holds what the agent needs to answer in one area.
  *
  *   domains/<id>/SKILL.md   when and how to use it
+ *   domains/<id>/pack.json  title, sources and notes for the settings screen
  *   domains/<id>/mcp.ts     stdio MCP server over <DOMAIN_DATA_DIR>/<id>.sqlite, whose path it gets as <ID>_DB
  *
  * Every pack also gets HEALTH_DB, the user's own health records in opencode's data directory. It is a top-level *.db

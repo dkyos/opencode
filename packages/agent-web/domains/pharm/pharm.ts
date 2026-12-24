@@ -117,21 +117,27 @@ const unique = <T>(items: T[]) => [...new Map(items.map((item) => [JSON.stringif
 export function openPharm(path: string, health?: Health) {
   const db = new Database(path, { readonly: true })
   const dataDate = db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'data_date'").get()?.value
-  const names = db
-    .query<Product, []>("SELECT seq, name, name_en, company, kind, class, status, image FROM product")
-    .all()
-    .map((product) => {
-      const core = normalize(product.name.replace(/\([^()]*\)/g, ""))
-      const english = normalize(product.name_en ?? "")
-      return {
-        product,
-        full: normalize(product.name),
-        core,
-        english,
-        company: normalize(product.company ?? ""),
-      }
-    })
-  const bySeq = new Map(names.map((entry) => [entry.product.seq, entry.product]))
+  const products = "SELECT seq, name, name_en, company, kind, class, status, image FROM product"
+  const loaded: { index?: ReturnType<typeof readIndex> } = {}
+  // Read on the first search: the settings screen mostly needs single products.
+  const index = () => (loaded.index ??= readIndex())
+  const readIndex = () =>
+    db
+      .query<Product, []>(products)
+      .all()
+      .map((product) => {
+        const core = normalize(product.name.replace(/\([^()]*\)/g, ""))
+        const english = normalize(product.name_en ?? "")
+        return {
+          product,
+          full: normalize(product.name),
+          core,
+          english,
+          company: normalize(product.company ?? ""),
+        }
+      })
+  const productRow = db.query<Product, [string]>(`${products} WHERE seq = ?`)
+  const productOf = (seq: string) => productRow.get(seq) ?? undefined
   const ingredientRows = db.query<Ingredient, [string]>(
     "SELECT code, name, base, qty, unit FROM ingredient WHERE seq = ?",
   )
@@ -164,7 +170,7 @@ export function openPharm(path: string, health?: Health) {
     if (!wanted) return { data_date: dataDate, products: [] }
     const grams = bigrams(wanted)
     const company = normalize(input.company ?? "")
-    const products = names
+    const products = index()
       .map((entry) => {
         const contained =
           entry.full.includes(wanted) ||
@@ -192,7 +198,7 @@ export function openPharm(path: string, health?: Health) {
   }
 
   function info(seq: string, person: Omit<CheckInput, "products" | "ingredients"> = {}) {
-    const product = bySeq.get(seq)
+    const product = productOf(seq)
     if (!product) return undefined
     const ingredients = ingredientRows.all(seq)
     const guide = guides.get(seq)
@@ -252,18 +258,26 @@ export function openPharm(path: string, health?: Health) {
 
   /** The medicine a health record means; undefined when neither its seq nor its name resolves to an ingredient. */
   function recordItem(record: HealthRecord): Item | undefined {
-    const product = bySeq.get(record.seq ?? "")
+    const product = productOf(record.seq ?? "")
     const item = product ? itemOf(product) : ingredientItem(record.name)
     return item?.bases.length ? { ...item, recorded: true } : undefined
+  }
+
+  /** What checks use a medicine, allergy or review as; undefined when its ingredients are unknown. */
+  function checkedAs(record: HealthRecord) {
+    if (record.kind === "condition" || record.kind === "note") return undefined
+    const item = recordItem(record)
+    if (item) return item.bases
+    if (record.kind === "allergy" && FAMILIES.some((family) => family.name.test(record.name)))
+      return [`${record.name} 계열 (약사 미검수)`]
+    return undefined
   }
 
   /** Tells right after saving whether checks can use the record, while the user is there to name the product. */
   function recognize(record: HealthRecord) {
     if (record.kind === "condition" || record.kind === "note") return {}
-    const item = recordItem(record)
-    if (item) return { checked_as: item.bases }
-    if (record.kind === "allergy" && FAMILIES.some((family) => family.name.test(record.name)))
-      return { checked_as: [`${record.name} 계열 (약사 미검수)`] }
+    const checked_as = checkedAs(record)
+    if (checked_as) return { checked_as }
     return {
       not_checkable: "성분을 알 수 없어 확인에 쓰이지 못합니다. 정확한 제품이나 성분을 물어 seq 또는 이름을 고치세요.",
       candidates: search({ name: record.name, limit: 5 }).products,
@@ -424,7 +438,7 @@ export function openPharm(path: string, health?: Health) {
     }
     const asked = [
       ...[...new Set(input.products ?? [])].flatMap((seq) => {
-        const product = bySeq.get(seq)
+        const product = productOf(seq)
         return resolve(product?.name ?? seq, product && itemOf(product))
       }),
       ...[...new Set(input.ingredients ?? [])].flatMap((name) => resolve(name, ingredientItem(name))),
@@ -512,7 +526,15 @@ export function openPharm(path: string, health?: Health) {
     )
   }
 
-  return { search, info, check, recognize, hasProduct: (seq: string) => bySeq.has(seq), close: () => db.close() }
+  return {
+    search,
+    info,
+    check,
+    checkedAs,
+    recognize,
+    hasProduct: (seq: string) => productOf(seq) !== undefined,
+    close: () => db.close(),
+  }
 }
 
 type Checked = {

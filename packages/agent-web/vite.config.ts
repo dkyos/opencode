@@ -1,7 +1,11 @@
+import { join } from "node:path"
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./server/sandbox"
+// Uses bun:sqlite, so the package scripts run Vite with `bun --bun`.
+import { createDomains, DOMAINS, HEALTH } from "./server/domains-api"
 import { createProjects, PREFIX as PROJECTS } from "./server/projects"
+import { dataDir } from "./server/state"
 
 // Dev: the browser talks to Vite, which forwards API calls to a local `opencode serve`
 // and adds the Basic credential, the same job the gateway does in production.
@@ -19,21 +23,27 @@ export default defineConfig({
           for (const [name, value] of Object.entries(SANDBOX_HEADERS)) res.setHeader(name, value)
           res.end(SANDBOX_PAGE)
         })
-        // Projects API, the same handler the gateway mounts; the workspace is DEV_WORKSPACE (default: cwd).
+        // The gateway's own APIs. The workspace is DEV_WORKSPACE (default: cwd); the domain data is DOMAIN_DATA_DIR.
         const projects = createProjects(process.env.DEV_WORKSPACE ?? process.cwd())
-        server.middlewares.use(PROJECTS, async (req, res) => {
-          const chunks: Buffer[] = []
-          for await (const chunk of req) chunks.push(chunk as Buffer)
-          const url = new URL(PROJECTS + (req.url === "/" ? "" : req.url ?? ""), "http://dev")
-          const body = req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.concat(chunks)
-          const response = await projects(
-            new Request(url, { method: req.method, headers: req.headers as Record<string, string>, body }),
-            url,
-          )
-          res.statusCode = response.status
-          response.headers.forEach((value, name) => res.setHeader(name, value))
-          res.end(Buffer.from(await response.arrayBuffer()))
+        const domains = createDomains({
+          root: join(import.meta.dirname, "domains"),
+          data: process.env.DOMAIN_DATA_DIR ?? ".",
+          state: dataDir(),
         })
+        for (const [prefix, handler] of [[PROJECTS, projects], [DOMAINS, domains], [HEALTH, domains]] as const)
+          server.middlewares.use(prefix, async (req, res) => {
+            const chunks: Buffer[] = []
+            for await (const chunk of req) chunks.push(chunk as Buffer)
+            const url = new URL(prefix + (req.url ?? "").replace(/^\/(?=$|\?)/, ""), "http://dev")
+            const body = req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.concat(chunks)
+            const response = await handler(
+              new Request(url, { method: req.method, headers: req.headers as Record<string, string>, body }),
+              url,
+            )
+            res.statusCode = response.status
+            response.headers.forEach((value, name) => res.setHeader(name, value))
+            res.end(Buffer.from(await response.arrayBuffer()))
+          })
       },
     },
   ],

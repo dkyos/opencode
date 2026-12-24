@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { FONTS, applySettings, type Settings as Prefs, type TextSize, type Theme } from "../settings"
 import { ConnectorSettings } from "./Connectors"
+import { DatasetSettings } from "./Datasets"
+import { HealthSettings } from "./Health"
 
 const SIZES: { value: TextSize; label: string }[] = [
   { value: "sm", label: "작게" },
@@ -13,7 +15,8 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "dark", label: "다크" },
 ]
 
-type Tab = "general" | "connectors"
+const TABS = { general: "일반", health: "건강기록", datasets: "데이터셋", connectors: "커넥터" }
+type Tab = keyof typeof TABS
 
 export function Settings({ prefs, onChange, onClose, initialTab = "general" }: {
   prefs: Prefs
@@ -40,12 +43,11 @@ export function Settings({ prefs, onChange, onClose, initialTab = "general" }: {
           </button>
         </header>
         <nav className="settings-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "general"} className={tab === "general" ? "on" : ""} onClick={() => setTab("general")}>
-            일반
-          </button>
-          <button role="tab" aria-selected={tab === "connectors"} className={tab === "connectors" ? "on" : ""} onClick={() => setTab("connectors")}>
-            커넥터
-          </button>
+          {(Object.keys(TABS) as Tab[]).map((key) => (
+            <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
+              {TABS[key]}
+            </button>
+          ))}
         </nav>
         {tab === "general" ? (
           <div className="settings-section">
@@ -85,6 +87,10 @@ export function Settings({ prefs, onChange, onClose, initialTab = "general" }: {
             </div>
             <p className="modal-note">이 브라우저에만 저장됩니다.</p>
           </div>
+        ) : tab === "health" ? (
+          <HealthSettings />
+        ) : tab === "datasets" ? (
+          <DatasetSettings />
         ) : (
           <ConnectorSettings />
         )}

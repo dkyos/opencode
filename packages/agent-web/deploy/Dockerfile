@@ -13,7 +13,7 @@ RUN cd packages/cli && OPENCODE_CHANNEL=agent-web OPENCODE_TARGET=linux-x64 bun 
 RUN cd packages/agent-web && bun run build \
  && bun build server/gateway.ts --target=bun --outfile=/out/gateway.js \
  && for pack in domains/*/; do \
-      bun build "${pack}mcp.ts" --target=bun --outfile="/out/${pack}mcp.js" && cp "${pack}SKILL.md" "/out/${pack}" || exit 1; \
+      bun build "${pack}mcp.ts" --target=bun --outfile="/out/${pack}mcp.js" && cp "${pack}SKILL.md" "${pack}pack.json" "/out/${pack}" || exit 1; \
     done
 
 FROM oven/bun:1.4.4-slim AS runtime

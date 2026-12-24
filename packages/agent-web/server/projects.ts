@@ -5,7 +5,7 @@
  * directory is that folder. The agent reads the folder's AGENTS.md as instructions, so the gateway rewrites it from
  * project.json whenever the instructions or the knowledge files change. Knowledge files live in knowledge/.
  *
- * Only node:fs is used so the Vite dev server can serve the same API.
+ * The Vite dev server serves the same API.
  */
 import { randomBytes } from "node:crypto"
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"

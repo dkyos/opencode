@@ -64,8 +64,8 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
 
 ## Domain packs
 
-`domains/<id>/` holds what the agent needs to answer in one area: `SKILL.md` (when and how) and `mcp.ts` (a stdio MCP
-server over `<DOMAIN_DATA_DIR>/<id>.sqlite`). `server/domains.ts` turns the packs into opencode config; a pack without its
+`domains/<id>/` holds what the agent needs to answer in one area: `SKILL.md` (when and how) `pack.json` (what the settings screen shows)
+and `mcp.ts` (a stdio MCP server over `<DOMAIN_DATA_DIR>/<id>.sqlite`). `server/domains.ts` turns the packs into opencode config; a pack without its
 data file is left out. `./run.sh server` loads them from disk. On Cloud Run the
 gateway fetches the data from `gs://<STATE_BUCKET>/domains/` at start, so upload it with `./run.sh data` and then deploy;
 if that fails, the chat still starts without the domain.

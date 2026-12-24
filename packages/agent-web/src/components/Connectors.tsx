@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import type { McpServer } from "@opencode/client"
 import { client, errorText, onEvent } from "../api"
+import { domainsApi } from "../domains"
 
 const STATUS: Record<McpServer["status"]["status"], string> = {
   connected: "연결됨",
@@ -21,7 +22,9 @@ export function ConnectorSettings() {
 
   const load = useCallback(async () => {
     try {
-      setServers((await client.mcp.list()).data)
+      // Datasets have their own tab, where they cannot be deleted by mistake.
+      const [list, datasets] = await Promise.all([client.mcp.list(), domainsApi.list().catch(() => [])])
+      setServers(list.data.filter((server) => !datasets.some((dataset) => dataset.id === server.name)))
     } catch (err) {
       setError(errorText(err))
     }

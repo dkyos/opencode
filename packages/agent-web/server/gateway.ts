@@ -12,6 +12,7 @@
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import * as State from "./state"
 import { domainConfig, domainIds } from "./domains"
+import { createDomains, DOMAINS, HEALTH } from "./domains-api"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { randomBytes } from "node:crypto"
@@ -265,6 +266,7 @@ function staticFile(pathname: string): Response {
 
 // ── server ──────────────────────────────────────────────────────────────────
 const projects = createProjects(WORKSPACE)
+const domains = createDomains({ root: DOMAINS_DIR, data: DOMAIN_DATA_DIR, state: State.dataDir() })
 
 Bun.serve({
   port: PORT,
@@ -280,6 +282,10 @@ Bun.serve({
     if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return projects(req, url)
+    }
+    if ([DOMAINS, HEALTH].some((prefix) => p === prefix || p.startsWith(`${prefix}/`))) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return domains(req, url)
     }
     if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)
     if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 })
