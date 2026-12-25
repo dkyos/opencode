@@ -113,7 +113,7 @@ function Status({ entry }: { entry: Entry }) {
   )
 }
 
-function PersonForm({ person, onSave }: { person: Person; onSave: (person: { birth: string; pregnancy: string }) => void }) {
+function PersonForm({ person, onSave }: { person: Person; onSave: (person: { birth?: string; pregnancy?: string }) => void }) {
   const [birth, setBirth] = useState(person.birth ?? "")
   const [pregnancy, setPregnancy] = useState(person.pregnancy ?? "")
   const changed = birth !== (person.birth ?? "") || pregnancy !== (person.pregnancy ?? "")
@@ -122,7 +122,11 @@ function PersonForm({ person, onSave }: { person: Person; onSave: (person: { bir
       className="health-form row-form"
       onSubmit={(e) => {
         e.preventDefault()
-        onSave({ birth, pregnancy })
+        // Only what changed: every value sent counts as confirmed today, and "not pregnant" expires.
+        onSave({
+          ...(birth !== (person.birth ?? "") ? { birth } : {}),
+          ...(pregnancy !== (person.pregnancy ?? "") ? { pregnancy } : {}),
+        })
       }}
     >
       <label>

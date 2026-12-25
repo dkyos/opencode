@@ -65,8 +65,10 @@ export function openHealth(path: string, today = seoulToday) {
     const kind = input.kind ?? old?.kind
     const name = input.name?.trim() || old?.name
     if (!kind || !name) throw new Error("kind and name are required for a new record")
-    // Omitted fields keep their value; an empty string clears one.
-    const field = (key: "seq" | "detail" | "started" | "ended") => (input[key] ?? old?.[key]) || null
+    // Omitted fields keep their value; an empty string clears one. The product belongs to the name: a renamed record
+    // must not go on being checked as the medicine it was before.
+    const field = (key: "detail" | "started" | "ended") => (input[key] ?? old?.[key]) || null
+    const seq = (input.seq ?? (name === old?.name ? old.seq : null)) || null
     return db
       .query<HealthRecord, (string | number | null)[]>(
         `INSERT INTO record (id, kind, name, seq, detail, started, ended, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -74,7 +76,7 @@ export function openHealth(path: string, today = seoulToday) {
            detail = excluded.detail, started = excluded.started, ended = excluded.ended, updated = excluded.updated
          RETURNING *`,
       )
-      .get(old?.id ?? null, kind, name, field("seq"), field("detail"), field("started"), field("ended"), today())!
+      .get(old?.id ?? null, kind, name, seq, field("detail"), field("started"), field("ended"), today())!
   }
 
   /** Telling the agent twice about a medicine still being taken is one record, not two doses of it. */

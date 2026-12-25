@@ -82,6 +82,12 @@ describe("records", () => {
 })
 
 describe("check with records", () => {
+  test("a renamed medicine is no longer checked as the product it was", () => {
+    const { id } = health.save({ kind: "medicine", name: "타이레놀", seq: "1" })
+    expect(health.save({ id, name: "타이레놀", detail: "아침" })).toMatchObject({ seq: "1" })
+    expect(health.save({ id, name: "와파린" })).toMatchObject({ name: "와파린", seq: null })
+    expect(pharm.check({ products: ["3"] }).pairs).toMatchObject([{ b: "와파린", findings: [{ kind: "interaction" }] }])
+  })
   test("words the warnings an answer may not leave out", () => {
     health.save({ kind: "medicine", name: "와파린" })
     health.save({ kind: "allergy", name: "소염진통제" })
