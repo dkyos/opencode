@@ -1,27 +1,40 @@
 import { useCallback, useEffect, useState } from "react"
-import type { McpServer } from "@opencode/client"
-import { client, errorText, onEvent } from "../api"
+import type { Connector } from "../../server/connectors"
+import { errorText, onEvent } from "../api"
 
-const STATUS: Record<McpServer["status"]["status"], string> = {
+const API = "/agent-api/connectors"
+/** The page to come back to after a sign-in. */
+export const RETURN = "connector-return"
+const STATUS: Record<Connector["status"], string> = {
   connected: "연결됨",
   pending: "연결 중",
   disabled: "꺼짐",
   failed: "실패",
-  needs_auth: "인증 필요",
+  needs_auth: "로그인 필요",
+}
+const DOT: Partial<Record<Connector["status"], string>> = { connected: "completed", failed: "error" }
+const EMPTY = { name: "", url: "", token: "", clientID: "", clientSecret: "", scope: "" }
+
+async function call<T>(path: string, body?: object): Promise<T> {
+  const res = await fetch(
+    API + path,
+    body && { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } },
+  )
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string }
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+  return data
 }
 
-/** Remote MCP servers the agent can use as tools. Local (command) servers are left to the config file. */
+/** Remote MCP servers the agent can use as tools, in every project. Local (command) servers are left to the config file. */
 export function ConnectorSettings() {
-  const [servers, setServers] = useState<McpServer[]>()
+  const [servers, setServers] = useState<Connector[]>()
   const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState<string>()
-  const [name, setName] = useState("")
-  const [url, setUrl] = useState("")
-  const [token, setToken] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [form, setForm] = useState(EMPTY)
 
   const load = useCallback(async () => {
     try {
-      setServers([...(await client.mcp.list()).data])
+      setServers((await call<{ connectors: Connector[] }>("")).connectors)
     } catch (err) {
       setError(errorText(err))
     }
@@ -34,8 +47,8 @@ export function ConnectorSettings() {
     })
   }, [load])
 
-  async function run(key: string, action: () => Promise<unknown>) {
-    setBusy(key)
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true)
     setError(undefined)
     try {
       await action()
@@ -43,109 +56,114 @@ export function ConnectorSettings() {
     } catch (err) {
       setError(errorText(err))
     } finally {
-      setBusy(undefined)
+      setBusy(false)
     }
   }
+  const act = (server: Connector, action: string) =>
+    run(() => call(`/${encodeURIComponent(server.name)}/${action}`, {}))
+  const login = (server: Connector) =>
+    run(async () => {
+      const { url } = await call<{ url: string }>(`/${encodeURIComponent(server.name)}/login`, {})
+      sessionStorage.setItem(RETURN, window.location.hash)
+      // This tab goes there and comes back: an installed app on a phone has no other one.
+      window.location.assign(url)
+    })
 
-  const validName = /^[a-z0-9][a-z0-9_-]{0,40}$/i.test(name)
-  const validUrl = /^https:\/\/\S+$/.test(url)
+  const valid = /^[a-z0-9][a-z0-9_-]{0,40}$/i.test(form.name) && URL.canParse(form.url)
+  const field = (key: keyof typeof EMPTY, label: string, placeholder: string, secret = false) => (
+    <label>
+      {label}
+      <input
+        type={secret ? "password" : "text"}
+        value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+        placeholder={placeholder}
+        autoComplete="off"
+      />
+    </label>
+  )
 
   return (
     <div className="settings-section">
-        <p className="modal-note">
-          원격 MCP 서버를 연결하면 에이전트가 그 서버의 도구를 쓸 수 있습니다. 웹 검색은 기본으로 들어 있습니다.
-        </p>
-        {error ? <div className="error-box">{error}</div> : null}
-        <ul className="connector-list">
-          {servers?.length === 0 ? <li className="files-empty">연결된 커넥터가 없습니다</li> : null}
-          {servers?.map((server) => (
-            <li key={server.name}>
-              <span className={`dot ${server.status.status === "connected" ? "completed" : server.status.status === "failed" ? "error" : ""}`} />
-              <span className="connector-name">
-                {server.title ?? server.name}
-                <small>
-                  {STATUS[server.status.status]}
-                  {"error" in server.status ? ` · ${server.status.error}` : ""}
-                </small>
-              </span>
-              {server.status.status === "connected" ? (
+      <p className="modal-note">
+        원격 MCP 서버를 연결하면 모든 프로젝트에서 에이전트가 그 서버의 도구를 쓸 수 있어요. 웹 검색은 기본으로 들어
+        있어요.
+      </p>
+      {error ? <div className="error-box">{error}</div> : null}
+      <ul className="connector-list">
+        {servers?.length === 0 ? <li className="files-empty">연결된 커넥터가 없습니다</li> : null}
+        {servers?.map((server) => (
+          <li key={server.name}>
+            <span className={`dot ${DOT[server.status] ?? ""}`} />
+            <span className="connector-name">
+              {server.title ?? server.name}
+              <small>
+                {server.title && server.title !== server.name ? `${server.name} · ` : ""}
+                {STATUS[server.status]}
+                {server.error ? ` · ${server.error}` : ""}
+                {server.saved ? "" : " · 설정 파일에서 관리"}
+              </small>
+            </span>
+            {server.saved ? (
+              <>
+                {server.status === "needs_auth" && server.oauth ? (
+                  <button className="btn primary" disabled={busy} onClick={() => void login(server)}>
+                    로그인
+                  </button>
+                ) : null}
                 <button
                   className="btn ghost"
-                  disabled={busy !== undefined}
-                  onClick={() => void run(server.name, () => client.experimental.mcp.disconnect({ server: server.name }))}
+                  disabled={busy}
+                  onClick={() => void act(server, server.status === "disabled" ? "enable" : "disable")}
                 >
-                  끊기
+                  {server.status === "disabled" ? "켜기" : "끄기"}
                 </button>
-              ) : (
                 <button
-                  className="btn ghost"
-                  disabled={busy !== undefined}
-                  onClick={() => void run(server.name, () => client.experimental.mcp.connect({ server: server.name }))}
+                  className="btn ghost danger"
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm(`${server.name} 커넥터를 삭제할까요? 저장된 로그인도 함께 지워져요.`))
+                      void act(server, "remove")
+                  }}
                 >
-                  연결
+                  삭제
                 </button>
-              )}
-              <button
-                className="btn ghost danger"
-                disabled={busy !== undefined}
-                onClick={() => {
-                  if (confirm(`${server.name} 커넥터를 삭제할까요?`))
-                    void run(server.name, () => client.experimental.mcp.remove({ server: server.name }))
-                }}
-              >
-                삭제
-              </button>
-            </li>
-          ))}
-        </ul>
-        <form
-          className="connector-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!validName || !validUrl) return
-            void run("add", async () => {
-              await client.experimental.mcp.add({
-                server: name,
-                config: {
-                  type: "remote",
-                  url,
-                  // A token is sent as a bearer header; without one the server is called as is (no OAuth from here).
-                  headers: token ? { authorization: `Bearer ${token}` } : undefined,
-                  oauth: false,
-                },
-              })
-              setName("")
-              setUrl("")
-              setToken("")
-            })
-          }}
-        >
-          <h3>원격 MCP 서버 추가</h3>
-          <label>
-            이름
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: notion" autoComplete="off" />
-          </label>
-          <label>
-            URL
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/mcp" autoComplete="off" />
-          </label>
-          <label>
-            토큰 (선택)
-            <input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Bearer 토큰이 필요한 서버만"
-              autoComplete="off"
-            />
-          </label>
-          <div className="modal-actions">
-            <span className="edit-hint">OAuth 로그인이 필요한 서버는 아직 지원하지 않습니다.</span>
-            <button className="btn primary" disabled={!validName || !validUrl || busy !== undefined}>
-              추가
-            </button>
-          </div>
-        </form>
+              </>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <form
+        className="connector-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!valid) return
+          void run(async () => {
+            await call("", form)
+            setForm(EMPTY)
+          })
+        }}
+      >
+        <h3>원격 MCP 서버 추가</h3>
+        {field("name", "이름", "예: notion")}
+        {field("url", "URL", "https://example.com/mcp")}
+        <details>
+          <summary>인증 직접 설정 (선택)</summary>
+          <p className="modal-note">
+            보통은 비워 두세요. 로그인이 필요한 서버면 추가한 뒤 로그인 버튼이 나와요. 클라이언트 ID를 직접 발급받는
+            서버라면 이 주소를 리디렉션 URI로 등록하세요: <code>{window.location.origin + API}/callback</code>
+          </p>
+          {field("token", "고정 토큰", "Bearer 토큰을 쓰는 서버만", true)}
+          {field("clientID", "OAuth 클라이언트 ID", "")}
+          {field("clientSecret", "OAuth 클라이언트 보안 비밀", "", true)}
+          {field("scope", "OAuth 범위 (scope)", "")}
+        </details>
+        <div className="modal-actions">
+          <button className="btn primary" disabled={!valid || busy}>
+            추가
+          </button>
+        </div>
+      </form>
     </div>
   )
 }

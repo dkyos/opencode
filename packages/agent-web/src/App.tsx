@@ -5,6 +5,7 @@ import { client, errorText } from "./api"
 import { exportSession } from "./exporting"
 import { ArtifactContext, collectArtifacts, locate, relativeTo, type Artifact } from "./artifacts"
 import { ArtifactPanel } from "./components/ArtifactPanel"
+import { RETURN } from "./components/Connectors"
 import { Settings } from "./components/Settings"
 import { ProjectList, ProjectPage } from "./components/Projects"
 import { useProjects } from "./projects"
@@ -121,7 +122,15 @@ export function App() {
     : 0
   const shown = openGroup ? openGroup.versions[openIndex] : panel?.artifact
   const shownArtifact = shown?.path ? { ...shown, path: relativeTo(directory, shown.path) } : shown
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  // A connector's sign-in comes back here (server/connectors.ts).
+  const [signedIn] = useState(() => new URLSearchParams(window.location.search).has("connector"))
+  const [settingsOpen, setSettingsOpen] = useState(signedIn)
+  useEffect(() => {
+    if (!signedIn) return
+    window.history.replaceState(null, "", window.location.pathname)
+    window.location.hash = sessionStorage.getItem(RETURN) ?? "#/"
+    sessionStorage.removeItem(RETURN)
+  }, [signedIn])
   const [prefs, setPrefs] = useState(loadSettings)
   // The project page being viewed, or the project the open chat belongs to.
   const pageProject = route.project ? projects.find((p) => p.id === route.project) : undefined
@@ -546,7 +555,7 @@ export function App() {
       />
       {asideOpen && sessionID ? <Aside sessionID={sessionID} onClose={() => setAsideOpen(false)} /> : null}
       {sessionID ? <QuoteButton key={sessionID} within={scroller} onQuote={setQuote} /> : null}
-      {settingsOpen ? <Settings prefs={prefs} onChange={setPrefs} onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? <Settings initialTab={signedIn ? "connectors" : "general"} prefs={prefs} onChange={setPrefs} onClose={() => setSettingsOpen(false)} /> : null}
       {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
         <header className="topbar">

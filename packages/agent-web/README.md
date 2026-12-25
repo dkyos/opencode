@@ -91,6 +91,19 @@ A message sent while the agent works is read at its next step; 끝난 뒤 keeps 
 into a goal (opencode's `/goal`): a reviewer checks each reply and the agent goes on until the goal is met, at most 50
 rounds. A restart pauses a goal.
 
+## Connectors
+
+Settings → 커넥터 adds remote MCP servers for every project (`server/connectors.ts`, `plugin/connectors.ts`). They are kept in
+`agent-connectors.json` in opencode's data directory, so they are part of the saved state.
+
+- A server that asks for a sign-in shows 로그인. opencode runs the OAuth and refreshes the tokens, which are in its database; the
+  browser comes back to `https://<host>/agent-api/connectors/callback`. A server without dynamic client registration needs
+  a client ID (and secret) made for that address.
+- Or a fixed bearer token. It cannot be combined with OAuth.
+- Tokens are not shown again in the app, but they are not encrypted beyond what the disk and the bucket do, and the agent's
+  shell can read them. Give connectors the narrowest access that works.
+- Removing a connector deletes its stored sign-in; revoke the access at the service too.
+
 ## Auto
 
 `<provider>/auto`, the default, is not a model: `plugin/auto/` answers each step with one of three. `AUTO_MODELS`

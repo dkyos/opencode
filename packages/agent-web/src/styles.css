@@ -1109,6 +1109,18 @@ button:disabled {
   border-color: var(--accent);
 }
 
+.connector-form details {
+  margin-bottom: 8px;
+}
+.connector-form summary {
+  margin-bottom: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.connector-form code {
+  overflow-wrap: anywhere;
+}
 .new-chat.active {
   background: var(--surface-muted);
   color: var(--text);

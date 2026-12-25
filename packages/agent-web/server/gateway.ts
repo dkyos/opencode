@@ -15,6 +15,7 @@ import * as State from "./state"
 import { loopConfig } from "./loop"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { AUTO_STEPS, createAutoSteps } from "./auto"
+import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./connectors"
 import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
 import { OpenCode } from "@opencode/client"
@@ -181,7 +182,7 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-let services: { projects: Handler; search: Handler; auto: Handler; push: ReturnType<typeof createPush> } | undefined
+let services: { projects: Handler; search: Handler; auto: Handler; connectors: Handler; push: ReturnType<typeof createPush> } | undefined
 type Handler = (req: Request, url: URL) => Response | Promise<Response>
 
 /** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
@@ -197,6 +198,10 @@ async function serve() {
     projects: createProjects(WORKSPACE),
     search: createSearch(State.dataDir()),
     auto: createAutoSteps(State.dataDir()),
+    connectors: createConnectors({
+      file: join(State.dataDir(), CONNECTORS_FILE),
+      client: OpenCode.make({ baseUrl: upstream, headers: { authorization, ...DIRECTORY } }),
+    }),
     push,
   }
   await waitForUpstream()
@@ -340,6 +345,10 @@ Bun.serve({
     if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.projects(req, url)
+    }
+    if (p === CONNECTORS || p.startsWith(`${CONNECTORS}/`)) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return services!.connectors(req, url)
     }
     if (p === AUTO_STEPS) return services!.auto(req, url)
     if (p === SEARCH) return services!.search(req, url)
