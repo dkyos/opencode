@@ -7,20 +7,32 @@ import type {
 } from "@opencode/client"
 import { Markdown } from "./Markdown"
 import { basename, languageOf, useOpenArtifact } from "../artifacts"
-import { blocksOf, duration, warningsOf, type Block } from "../turns"
+import { sourcesOf } from "../sources"
+import { blocksOf, delegated, duration, warningsOf, type Block, type Subagent } from "../turns"
+import { AnsweredQuestion } from "./Question"
+import { SourcesChip } from "./Sources"
+import { SubagentCards } from "./Subagents"
 
 export type MessageActions = {
   /** False while a turn runs: editing or regenerating then would race the agent. */
   enabled: boolean
   onEdit: (message: SessionMessageUser, text: string) => void
   onRetry: (message: SessionMessageAssistant) => void
+  /** Continues in a new conversation that holds everything up to this reply. */
+  onFork: (message: SessionMessageAssistant) => void
+}
+
+const COMPACTION = {
+  running: "이전 대화를 요약하는 중",
+  completed: "이전 대화를 요약했습니다",
+  failed: "이전 대화를 요약하지 못했습니다",
 }
 
 /** Everything in a thread that is not a reply. */
 export function MessageView({ message, actions }: { message: SessionMessageInfo; actions?: MessageActions }) {
   if (message.type === "user") return <UserMessage message={message} actions={actions} />
   if (message.type === "shell") return <Notice text={`$ ${(message as { command?: string }).command ?? "shell"}`} />
-  if (message.type === "compaction") return <Notice text="이전 대화를 요약했습니다" />
+  if (message.type === "compaction") return <Notice text={COMPACTION[message.status]} />
   return null
 }
 
@@ -140,19 +152,24 @@ export function TurnView({
   live,
   last,
   actions,
+  agents,
 }: {
   messages: SessionMessageAssistant[]
   live: boolean
   /** The newest reply of the thread: the only one offering regenerate. */
   last?: boolean
   actions?: MessageActions
+  agents?: ReadonlyMap<string, Subagent>
 }) {
   const blocks = blocksOf(messages)
   const text = blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n\n").trim()
   const newest = messages[messages.length - 1]!
   const tail = blocks[blocks.length - 1]
   const errors = messages.flatMap((message) => (message.error ? [message.error.message] : []))
-  const warnings = warningsOf(messages)
+  const everyone = [...messages, ...delegated(messages, agents)]
+  // Whoever checked the medicine: a subagent's summary can leave its warnings out as well.
+  const warnings = warningsOf(everyone)
+  const sources = live ? [] : sourcesOf(everyone, text)
   const said = [...warnings.lines, ...(warnings.missing ? [MISSING] : [])]
   // Between calls the newest block is a finished text while the agent goes on.
   const between = tail?.kind === "text" && newest.finish === "tool-calls"
@@ -163,7 +180,7 @@ export function TurnView({
           {block.kind === "text" ? (
             <Markdown text={block.text} streaming={live && block === tail && !newest.time.completed} />
           ) : (
-            <Work block={block} live={live && block === tail} />
+            <Work block={block} live={live && block === tail} agents={agents} />
           )}
           {i === 0 && said.length ? (
             <div className="must-say" role="note" aria-label="꼭 확인하세요">
@@ -181,6 +198,7 @@ export function TurnView({
           {error}
         </div>
       ))}
+      {sources.length && text ? <SourcesChip sources={sources} /> : null}
       {!live && (text || errors.length) ? (
         <div className="actions">
           {text ? <CopyButton text={[...said, text].join("\n\n")} /> : null}
@@ -197,6 +215,22 @@ export function TurnView({
               </svg>
             </button>
           ) : null}
+          {text && actions ? (
+            <button
+              className="action"
+              title="여기서 새 대화로 갈라내기"
+              aria-label="여기서 새 대화로 갈라내기"
+              disabled={!actions.enabled}
+              onClick={() => actions.onFork(newest)}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
+                <path d="M4.5 5.5v5M11.5 5.5c0 3-7 2-7 5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <circle cx="4.5" cy="3.8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <circle cx="11.5" cy="3.8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <circle cx="4.5" cy="12.2" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -204,7 +238,15 @@ export function TurnView({
 }
 
 /** While running: what happens now. Afterwards: how long it took. Opens to the reasoning and every tool call. */
-function Work({ block, live }: { block: Extract<Block, { kind: "work" }>; live: boolean }) {
+function Work({
+  block,
+  live,
+  agents,
+}: {
+  block: Extract<Block, { kind: "work" }>
+  live: boolean
+  agents?: ReadonlyMap<string, Subagent>
+}) {
   const [open, setOpen] = useState(false)
   const openArtifact = useOpenArtifact()
   const running = block.parts.findLast(
@@ -218,6 +260,11 @@ function Work({ block, live }: { block: Extract<Block, { kind: "work" }>; live: 
       : newest?.type === "tool" && newest.name !== "skill"
         ? `${toolLabel(newest.name)} 결과를 살펴보는 중`
         : "생각 중"
+  const tools = block.parts.filter((part) => part.type === "tool")
+  const started = new Set(
+    tools.flatMap((part) => (part.name === "subagent" && part.state.status === "completed" ? [part.state.metadata?.sessionID] : [])),
+  )
+  const children = [...started].flatMap((id) => (typeof id === "string" ? (agents?.get(id) ?? []) : []))
   const written = new Set(
     block.parts.flatMap((part) =>
       part.type === "tool" && part.name !== "read" && part.state.status === "completed" ? (toolPath(part) ?? []) : [],
@@ -242,6 +289,8 @@ function Work({ block, live }: { block: Extract<Block, { kind: "work" }>; live: 
           )}
         </div>
       ) : null}
+      {tools.map((part) => (part.name === "question" ? <AnsweredQuestion key={part.id} tool={part} /> : null))}
+      {children.length ? <SubagentCards agents={children} all={agents} /> : null}
       {written.size ? (
         <div className="work-files">
           {[...written].map((path) => (
@@ -271,7 +320,9 @@ const TOOL_LABELS: Record<string, string> = {
   list: "목록 보기",
   webfetch: "웹 페이지 읽기",
   websearch: "웹 검색",
-  task: "하위 작업",
+  subagent: "서브에이전트 실행",
+  question: "질문",
+  execute: "스크립트 실행",
   todowrite: "할 일 정리",
   skill: "지침 확인",
   pharm_search: "약 검색",
@@ -283,9 +334,9 @@ const TOOL_LABELS: Record<string, string> = {
   pharm_health_delete: "건강기록 삭제",
 }
 
-const toolLabel = (name: string) => TOOL_LABELS[name] ?? `${name.replace(/_/g, " ")} 실행`
+export const toolLabel = (name: string) => TOOL_LABELS[name] ?? `${name.replace(/_/g, " ")} 실행`
 
-function toolSummary(tool: SessionMessageAssistantTool): string {
+export function toolSummary(tool: SessionMessageAssistantTool): string {
   const input = tool.state.status === "streaming" ? {} : (tool.state.input as Record<string, unknown>)
   const pick = ["command", "filePath", "path", "pattern", "url", "query", "name", "description"]
   for (const key of pick) {

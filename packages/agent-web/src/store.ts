@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type {
+  FormInfo,
   ModelInfo,
   ModelRef,
   PermissionRequest,
+  SessionInboxUser,
   SessionInfo,
   SessionMessageAssistant,
   SessionMessageInfo,
 } from "@opencode/client"
 import { client, errorText, onEvent, onReconnect, sessionOf, type Event } from "./api"
+import { isBusy } from "./subagents"
 
 /** Calls `fn` at most once per `ms`, always with the latest arguments, trailing edge included. */
 function useThrottled(fn: () => void, ms: number) {
@@ -30,8 +33,17 @@ export function useSessions() {
 
   const load = useCallback(async () => {
     try {
-      const result = await client.session.list({ limit: 100, order: "desc" })
-      setSessions(result.data.filter((session) => !session.parentID && !session.time.archived))
+      const found: SessionInfo[] = []
+      // Subagents' sessions are left out by the server: filtered here, they would use up the page.
+      for (let cursor: string | undefined; found.length < 1000; ) {
+        const page = await client.session.list(
+          cursor ? { cursor, limit: 100 } : { parentID: null, archived: false, limit: 100, order: "desc" },
+        )
+        found.push(...page.data)
+        cursor = page.cursor.next ?? undefined
+        if (!cursor || page.data.length < 100) break
+      }
+      setSessions(found)
       setError(undefined)
     } catch (err) {
       setError(errorText(err))
@@ -44,6 +56,7 @@ export function useSessions() {
     const offEvent = onEvent((event) => {
       if (
         event.type === "session.created" ||
+        event.type === "session.forked" ||
         event.type === "session.renamed" ||
         event.type === "session.deleted" ||
         event.type === "session.execution.succeeded" ||
@@ -62,9 +75,15 @@ export function useSessions() {
 }
 
 export type Conversation = {
+  /** The session these messages belong to, once they are loaded. */
+  loaded?: string
   messages: SessionMessageInfo[]
   busy: boolean
   permissions: PermissionRequest[]
+  /** Questions the agent waits for. */
+  forms: FormInfo[]
+  /** Messages sent while the agent works that it has not read yet, oldest first. */
+  queued: SessionInboxUser[]
   error?: string
 }
 
@@ -77,27 +96,51 @@ const RUN_END = new Set([
 ])
 
 /** Messages of one session, kept live: deltas are applied in place, everything else refetches. */
+const EMPTY: Conversation = { messages: [], busy: false, permissions: [], forms: [], queued: [] }
+
 export function useConversation(sessionID: string | undefined) {
-  const [state, setState] = useState<Conversation>({ messages: [], busy: false, permissions: [] })
+  const [state, setState] = useState(EMPTY)
   const current = useRef(sessionID)
   current.current = sessionID
+  // Responses can arrive out of order, or describe the time before an event that is already shown. `started` numbers
+  // the loads; `changed` counts what events and the user set here since.
+  const started = useRef(0)
+  const applied = useRef(0)
+  const changed = useRef(0)
+  const retry = useRef(() => {})
+  /** Set until a load that trusts only the server about `busy` has been shown. */
+  const resyncing = useRef(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (resync = false) => {
     const id = current.current
     if (!id) return
+    if (resync) resyncing.current = true
+    const order = ++started.current
+    const before = changed.current
     try {
-      const [messages, permissions, session] = await Promise.all([
+      const [messages, permissions, forms, inbox, session] = await Promise.all([
         // The API caps a page at 200: take the newest page and show it oldest first.
         client.message.list({ sessionID: id, limit: 200, order: "desc" }),
         client.permission.list({ sessionID: id }).catch(() => [] as PermissionRequest[]),
+        formsOf(id).catch(() => [] as FormInfo[]),
+        client.session.inbox.list({ sessionID: id }).catch(() => []),
         client.session.get({ sessionID: id }),
       ])
-      if (current.current !== id) return
-      const busy = Boolean(session.time.busy && (!session.time.idle || session.time.busy > session.time.idle))
+      if (current.current !== id || order < applied.current) return
+      if (before !== changed.current) return retry.current()
+      applied.current = order
+      const busy = isBusy(session)
+      const trusted = resyncing.current
+      resyncing.current = false
       setState((prev) => ({
+        loaded: id,
         messages: [...messages.data].reverse(),
         permissions: [...permissions],
-        busy: prev.busy || busy,
+        forms,
+        queued: inbox.flatMap((item) => (item.type === "user" ? [item] : [])),
+        // A prompt just sent is busy here before the server says so. After a dropped stream only the server knows: the
+        // event that ended the run may be among the lost ones.
+        busy: (!trusted && prev.busy) || busy,
         error: undefined,
       }))
     } catch (err) {
@@ -105,13 +148,17 @@ export function useConversation(sessionID: string | undefined) {
     }
   }, [])
   const reload = useThrottled(load, 120)
+  retry.current = reload
 
   useEffect(() => {
-    setState({ messages: [], busy: false, permissions: [] })
+    changed.current++
+    resyncing.current = false
+    setState(EMPTY)
     if (!sessionID) return
     void load()
-    const offReconnect = onReconnect(reload)
+    const offReconnect = onReconnect(() => void load(true))
     const offEvent = onEvent((event) => {
+      if (event.type.startsWith("form.") && sessionOf(event) === "global") return reload()
       if (sessionOf(event) !== sessionID) return
       apply(event)
     })
@@ -130,6 +177,7 @@ export function useConversation(sessionID: string | undefined) {
         return
       }
       if (event.type === "permission.asked") {
+        changed.current++
         const request = event.data as PermissionRequest
         setState((prev) => ({
           ...prev,
@@ -138,10 +186,12 @@ export function useConversation(sessionID: string | undefined) {
         return
       }
       if (event.type === "permission.replied") {
+        changed.current++
         const id = event.data.requestID
         setState((prev) => ({ ...prev, permissions: prev.permissions.filter((p) => p.id !== id) }))
         return
       }
+      if (RUN_START.has(event.type) || RUN_END.has(event.type)) changed.current++
       if (RUN_START.has(event.type)) setState((prev) => ({ ...prev, busy: true }))
       if (RUN_END.has(event.type)) setState((prev) => ({ ...prev, busy: false }))
       reload()
@@ -155,8 +205,25 @@ export function useConversation(sessionID: string | undefined) {
     return latest.current
   }
 
-  const setBusy = useCallback((busy: boolean) => setState((p) => ({ ...p, busy })), [])
+  const setBusy = useCallback((busy: boolean) => {
+    changed.current++
+    resyncing.current = false
+    setState((p) => ({ ...p, busy }))
+  }, [])
   return { ...state, reload: load, setBusy }
+}
+
+/** Questions of a session, and those connected MCP servers ask: the server cannot tell which chat these belong to. */
+async function formsOf(sessionID: string) {
+  const { location } = await client.session.get({ sessionID })
+  const [own, all] = await Promise.all([
+    client.session.form.list({ sessionID }),
+    client.form.list({ location: { directory: location.directory } }).then(
+      (result) => result.data,
+      () => [],
+    ),
+  ])
+  return [...own, ...all.filter((form) => form.sessionID === "global")] as FormInfo[]
 }
 
 function appendDelta(

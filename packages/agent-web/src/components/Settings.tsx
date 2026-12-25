@@ -3,6 +3,7 @@ import { FONTS, applySettings, type Settings as Prefs, type TextSize, type Theme
 import { ConnectorSettings } from "./Connectors"
 import { DatasetSettings } from "./Datasets"
 import { HealthSettings } from "./Health"
+import { NotificationSettings } from "./Notifications"
 
 const SIZES: { value: TextSize; label: string }[] = [
   { value: "sm", label: "작게" },
@@ -86,6 +87,7 @@ export function Settings({ prefs, onChange, onClose, initialTab = "general" }: {
               ))}
             </div>
             <p className="modal-note">이 브라우저에만 저장됩니다.</p>
+            <NotificationSettings />
           </div>
         ) : tab === "health" ? (
           <HealthSettings />

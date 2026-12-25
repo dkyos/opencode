@@ -45,8 +45,9 @@ export function onReconnect(listener: () => void) {
 }
 
 export function sessionOf(event: Event): string | undefined {
-  const data = (event as { data?: { sessionID?: unknown } }).data
-  return typeof data?.sessionID === "string" ? data.sessionID : undefined
+  const data = (event as { data?: { sessionID?: unknown; form?: { sessionID?: unknown } } }).data
+  const id = data?.sessionID ?? data?.form?.sessionID
+  return typeof id === "string" ? id : undefined
 }
 
 export function errorText(error: unknown): string {

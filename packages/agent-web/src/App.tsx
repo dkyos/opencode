@@ -9,9 +9,14 @@ import { ProjectList, ProjectPage } from "./components/Projects"
 import { useProjects } from "./projects"
 import { groupTurns } from "./turns"
 import { loadSettings } from "./settings"
+import { goToPlace, placeOf, readPlace, savePlace } from "./reading"
 import { useConversation, useModels, useSessions } from "./store"
+import { useSubagents } from "./subagents"
+import { ContextMeter } from "./components/ContextMeter"
+import { QuestionCard } from "./components/Question"
+import { Queue } from "./components/Queue"
 import { Sidebar } from "./components/Sidebar"
-import { Composer, type Attachment } from "./components/Composer"
+import { Composer, type Attachment, type Unsent } from "./components/Composer"
 import { MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
@@ -65,9 +70,11 @@ export function App() {
   const [sidebar, setSidebar] = useState(() => !window.matchMedia(MOBILE).matches)
   const { sessions, reload: reloadSessions } = useSessions()
   const conversation = useConversation(sessionID)
+  const subagents = useSubagents(sessionID)
   const { models, fallback } = useModels()
   const [model, setModel] = useState<ModelRef>()
   const [error, setError] = useState<string>()
+  const [unsent, setUnsent] = useState<Unsent & { sessionID: string | undefined }>()
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const [away, setAway] = useState(false)
@@ -113,15 +120,34 @@ export function App() {
   }, [session?.title])
 
   // Follow the stream while the reader is at the bottom; stop following once they scroll up.
+  // Opening a conversation again returns to where it was being read, once its messages are there.
+  const returning = useRef<string>(undefined)
   useLayoutEffect(() => {
     const el = scroller.current
-    if (el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [conversation.messages, conversation.permissions])
+    if (!el || !sessionID) return
+    if (conversation.loaded === sessionID && returning.current === sessionID) {
+      returning.current = undefined
+      const place = placeOf(sessionID)
+      if (place && goToPlace(el, place)) {
+        pinned.current = false
+        setAway(true)
+      }
+    }
+    if (pinned.current) el.scrollTop = el.scrollHeight
+  }, [sessionID, conversation.loaded, conversation.messages, conversation.permissions, conversation.forms, subagents])
+  const placing = useRef<ReturnType<typeof setTimeout>>(undefined)
+  function rememberPlace(el: HTMLElement) {
+    clearTimeout(placing.current)
+    if (!sessionID || conversation.loaded !== sessionID) return
+    placing.current = setTimeout(() => el.isConnected && savePlace(sessionID, pinned.current ? undefined : readPlace(el)), 200)
+  }
 
   // The drawer starts closed on phones and the rail starts open on wide screens.
   useEffect(() => setSidebar(!mobile), [mobile])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    clearTimeout(placing.current)
+    returning.current = sessionID
     pinned.current = true
     setAway(false)
     setError(undefined)
@@ -130,10 +156,13 @@ export function App() {
 
   async function prompt(id: string, text: string, files: ReadonlyArray<{ uri: string; name?: string }>) {
     pinned.current = true
+    // While the agent works a message waits for its turn; the queue above the composer can move it forward.
+    const delivery = id === sessionID && conversation.busy ? ("queue" as const) : undefined
     conversation.setBusy(true)
     await client.session.prompt({
       sessionID: id,
       text,
+      delivery,
       files: files.length ? files.map((file) => ({ uri: file.uri, name: file.name })) : undefined,
     })
   }
@@ -158,8 +187,10 @@ export function App() {
 
   async function send(text: string, files: Attachment[]) {
     setError(undefined)
+    setUnsent(undefined)
+    const wasBusy = Boolean(sessionID && conversation.busy)
+    let id = sessionID
     try {
-      let id = sessionID
       if (!id) {
         const created = await client.session.create({
           model: activeModel,
@@ -172,23 +203,42 @@ export function App() {
       }
       await prompt(id, text, files)
     } catch (err) {
-      conversation.setBusy(false)
-      setError(errorText(err))
+      failed(err, wasBusy, { text, files, sessionID: id })
     }
+  }
+
+  /** The message goes back into the composer. An agent that was working still is: only the server knows better. */
+  function failed(err: unknown, wasBusy: boolean, message: Unsent & { sessionID: string | undefined }) {
+    conversation.setBusy(wasBusy)
+    void conversation.reload(true)
+    setUnsent(message)
+    setError(errorText(err))
   }
 
   /** Drops `from` and everything after it (files the agent changed stay as they are), then asks again. */
   async function rewind(from: SessionMessageUser, text: string) {
     if (!sessionID) return
     setError(undefined)
+    setUnsent(undefined)
+    const files = (from.files ?? []).map((file) => ({ uri: `data:${file.mime};base64,${file.data}`, name: file.name }))
     try {
+      // Staged only: the server drops the old messages together with accepting the new one, never without it.
       await client.session.revert.stage({ sessionID, messageID: from.id, files: false })
-      await client.session.revert.commit({ sessionID })
-      const files = (from.files ?? []).map((file) => ({ uri: `data:${file.mime};base64,${file.data}`, name: file.name }))
       await prompt(sessionID, text, files)
     } catch (err) {
-      conversation.setBusy(false)
-      setError(errorText(err))
+      // Refused while a run is on, i.e. when the prompt did arrive and only its response was lost.
+      await client.session.revert.clear({ sessionID }).catch(() => {})
+      failed(err, false, {
+        sessionID,
+        text,
+        files: files.map((file, i) => ({
+          id: crypto.randomUUID(),
+          name: file.name ?? "첨부 파일",
+          mime: from.files![i]!.mime,
+          uri: file.uri,
+          size: Math.floor(from.files![i]!.data.length * 0.75),
+        })),
+      })
     }
   }
 
@@ -203,6 +253,24 @@ export function App() {
         .find((m): m is SessionMessageUser => m.type === "user")
       if (asked) void rewind(asked, asked.text)
     },
+    onFork: (message) => void fork(message),
+  }
+
+  async function fork(reply: SessionMessageAssistant) {
+    if (!sessionID) return
+    try {
+      const index = conversation.messages.findIndex((m) => m.id === reply.id)
+      const next = conversation.messages.slice(index + 1).find((m) => m.type === "user")
+      const created = await client.session.fork({ sessionID, before: next?.id })
+      // The server names it "… (fork #1)".
+      const base = (session?.title ?? "대화").replace(/ \(갈래 \d+\)$/, "")
+      const count = sessions.filter((s) => s.title?.startsWith(`${base} (갈래 `)).length
+      await client.session.update({ sessionID: created.id, title: `${base} (갈래 ${count + 1})` })
+      await reloadSessions()
+      go(created.id)
+    } catch (err) {
+      setError(errorText(err))
+    }
   }
 
   async function rename(id: string, title: string) {
@@ -246,7 +314,7 @@ export function App() {
 
   const visible = conversation.messages.filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction")
   const last = visible[visible.length - 1]
-  const waiting = conversation.busy && (!last || last.type === "user")
+  const waiting = conversation.busy && conversation.forms.length === 0 && (!last || last.type === "user")
   const entries = groupTurns(visible)
   const lastTurn = entries.findLast((entry) => entry.kind === "turn")
   const empty = !sessionID
@@ -260,6 +328,7 @@ export function App() {
       onModel={(m) => void chooseModel(m)}
       onSend={send}
       onStop={() => void stop()}
+      unsent={unsent?.sessionID === sessionID ? unsent : undefined}
       autoFocus={!mobile}
       tools={
         <button
@@ -361,6 +430,14 @@ export function App() {
                     ? "Agent"
                     : ""}
           </div>
+          {sessionID && conversation.loaded === sessionID ? (
+            <ContextMeter
+              key={sessionID}
+              sessionID={sessionID}
+              busy={conversation.busy}
+              onBusy={conversation.setBusy}
+            />
+          ) : null}
           <button
             className={`icon-btn topbar-files${panel ? " on" : ""}`}
             onClick={() => (panel ? setPanel(undefined) : openArtifact())}
@@ -394,7 +471,12 @@ export function App() {
               key={pageProject.id}
               project={pageProject}
               chats={projectChats}
-              composer={composer}
+              composer={
+                <>
+                  {composer}
+                  {error ? <div className="error-box">{error}</div> : null}
+                </>
+              }
               onChange={(next) => setProjects((list) => list.map((p) => (p.id === next.id ? next : p)))}
               onDeleted={() => {
                 void reloadProjects()
@@ -432,29 +514,38 @@ export function App() {
                 const el = e.currentTarget
                 pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
                 setAway(!pinned.current)
+                rememberPlace(el)
               }}
             >
               <div className="thread">
-                {entries.map((entry) =>
-                  entry.kind === "turn" ? (
-                    <TurnView
-                      key={entry.key}
-                      messages={entry.messages}
-                      live={conversation.busy && entry === entries.at(-1)}
-                      last={entry === lastTurn}
-                      actions={actions}
-                    />
-                  ) : (
-                    <MessageView key={entry.key} message={entry.message} actions={actions} />
-                  ),
-                )}
+                {entries.map((entry) => (
+                  <div key={entry.key} data-entry={entry.key}>
+                    {entry.kind === "turn" ? (
+                      <TurnView
+                        messages={entry.messages}
+                        live={conversation.busy && entry === entries.at(-1)}
+                        last={entry === lastTurn}
+                        actions={actions}
+                        agents={subagents}
+                      />
+                    ) : (
+                      <MessageView message={entry.message} actions={actions} />
+                    )}
+                  </div>
+                ))}
                 {waiting ? (
                   <div className="row assistant">
                     <Thinking />
                   </div>
                 ) : null}
-                {conversation.permissions.map((request) => (
-                  <PermissionPrompt key={request.id} request={request} />
+                {/* A subagent waits for its permissions just the same, but nobody has its thread open. */}
+                {[...conversation.permissions, ...[...subagents.values()].flatMap((agent) => agent.permissions)].map(
+                  (request) => (
+                    <PermissionPrompt key={request.id} request={request} />
+                  ),
+                )}
+                {conversation.forms.map((form) => (
+                  <QuestionCard key={form.id} form={form} directory={directory} />
                 ))}
                 {error || conversation.error ? <div className="error-box">{error ?? conversation.error}</div> : null}
               </div>
@@ -471,6 +562,9 @@ export function App() {
                     <path d="M8 3v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </button>
+              ) : null}
+              {conversation.queued.length ? (
+                <Queue items={conversation.queued} onChange={() => void conversation.reload()} />
               ) : null}
               {composer}
               <div className="disclaimer">에이전트는 실수를 할 수 있습니다. 중요한 정보는 직접 확인하세요.</div>

@@ -1,4 +1,4 @@
-import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
+import type { PermissionRequest, SessionInfo, SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
 
 type Part = SessionMessageAssistant["content"][number]
 export type WorkPart = Exclude<Part, { type: "text" }>
@@ -73,4 +73,35 @@ export function warningsOf(messages: SessionMessageAssistant[]) {
     lines: [...new Set(results.flat().flatMap((list) => JSON.parse(list) as string[]))],
     missing: results.some((lists) => lists.length === 0),
   }
+}
+
+export type Subagent = { session: SessionInfo; messages: SessionMessageInfo[]; permissions: PermissionRequest[] }
+
+/** The child sessions the `subagent` calls of these messages started or continued, each once. */
+export function subagentIDs(messages: SessionMessageAssistant[]) {
+  return [
+    ...new Set(
+      messages.flatMap((message) =>
+        message.content.flatMap((part) => {
+          if (part.type !== "tool" || part.name !== "subagent" || part.state.status !== "completed") return []
+          const id = part.state.metadata?.sessionID
+          return typeof id === "string" ? [id] : []
+        }),
+      ),
+    ),
+  ]
+}
+
+/** Replies of the subagents these messages started, and of those they started in turn. */
+export function delegated(messages: SessionMessageAssistant[], agents?: ReadonlyMap<string, Subagent>) {
+  const seen = new Set<string>()
+  const walk = (from: SessionMessageAssistant[]): SessionMessageAssistant[] =>
+    subagentIDs(from).flatMap((id) => {
+      const agent = agents?.get(id)
+      if (!agent || seen.has(id)) return []
+      seen.add(id)
+      const replies = agent.messages.filter((message) => message.type === "assistant")
+      return [...replies, ...walk(replies)]
+    })
+  return walk(messages)
 }

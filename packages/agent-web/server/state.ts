@@ -7,15 +7,22 @@
  * copied with VACUUM INTO so the archive never holds a half-written page. The bucket keeps old versions, so a bad
  * snapshot can be rolled back by restoring an earlier generation of the object.
  *
+ * During a deploy two instances run at once. Only the owner (OWNER object) works on the state; the next one asks it to
+ * leave (HANDOVER object), waits for its last snapshot and restores that. Uploads name the generation they replace, so
+ * an instance that lost its ownership cannot overwrite its successor.
+ *
  * Without STATE_BUCKET every function here is a no-op.
  */
 import { Database } from "bun:sqlite"
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative, resolve } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
 
 const BUCKET = process.env.STATE_BUCKET ?? ""
 const OBJECT = process.env.STATE_OBJECT ?? "agent/state.tar.gz"
+const OWNER = join(dirname(OBJECT), "owner.json")
+const HANDOVER = join(dirname(OBJECT), "handover.json")
+const API = process.env.STATE_API ?? "https://storage.googleapis.com"
 const INTERVAL = Math.max(30, Number(process.env.BACKUP_INTERVAL ?? 60)) * 1000
 
 // Regenerable or bulky content that is not worth carrying between instances: these names anywhere, plus opencode's
@@ -46,23 +53,109 @@ async function token(): Promise<string> {
   return ((await res.json()) as { access_token: string }).access_token
 }
 
+const objectUrl = (object: string) => `${API}/storage/v1/b/${BUCKET}/o/${encodeURIComponent(object)}`
+
+/** The saved state this instance last read or wrote; "0" when there was none. */
+let generation = "0"
+
 async function download(object: string, target: string, signal?: AbortSignal): Promise<boolean> {
-  const url = `https://storage.googleapis.com/storage/v1/b/${BUCKET}/o/${encodeURIComponent(object)}?alt=media`
+  const url = `${objectUrl(object)}?alt=media`
   const res = await fetch(url, { headers: { authorization: `Bearer ${await token()}` }, signal })
   if (res.status === 404) return false
   if (!res.ok) throw new Error(`download gs://${BUCKET}/${object}: HTTP ${res.status} ${await res.text()}`)
   await Bun.write(target, res)
+  if (object === OBJECT) generation = res.headers.get("x-goog-generation") ?? generation
   return true
 }
 
-async function upload(source: string) {
-  const url = `https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o?uploadType=media&name=${encodeURIComponent(OBJECT)}`
-  const res = await fetch(url, {
+const put = async (object: string, type: string, body: BodyInit, query = "") =>
+  fetch(`${API}/upload/storage/v1/b/${BUCKET}/o?uploadType=media&name=${encodeURIComponent(object)}${query}`, {
     method: "POST",
-    headers: { authorization: `Bearer ${await token()}`, "content-type": "application/gzip" },
-    body: Bun.file(source),
+    headers: { authorization: `Bearer ${await token()}`, "content-type": type },
+    body,
   })
+
+async function readJson(object: string) {
+  const res = await fetch(`${objectUrl(object)}?alt=media`, {
+    headers: { authorization: `Bearer ${await token()}`, "cache-control": "no-store" },
+  })
+  if (res.status === 404) return
+  if (!res.ok) throw new Error(`read gs://${BUCKET}/${object}: HTTP ${res.status}`)
+  return (await res.json()) as { id: string; leaving?: boolean }
+}
+
+async function writeJson(object: string, value: { id: string; leaving?: boolean }) {
+  const res = await put(object, "application/json", JSON.stringify(value))
+  if (!res.ok) throw new Error(`write gs://${BUCKET}/${object}: HTTP ${res.status}`)
+}
+
+const remove = async (object: string) =>
+  void (await fetch(objectUrl(object), { method: "DELETE", headers: { authorization: `Bearer ${await token()}` } }))
+
+async function upload(source: string) {
+  const res = await put(OBJECT, "application/gzip", Bun.file(source), `&ifGenerationMatch=${generation}`)
+  if (res.status === 412) {
+    if ((await readJson(OWNER))?.id !== me) {
+      safe = false
+      throw new Error("another instance owns the state now; this one saves no more")
+    }
+    // Written by an instance that had stopped answering. This one holds what the user sees; the bucket keeps the other.
+    const found = await fetch(objectUrl(OBJECT), { headers: { authorization: `Bearer ${await token()}` } })
+    generation = found.ok ? ((await found.json()) as { generation: string }).generation : "0"
+    console.error(`state gs://${BUCKET}/${OBJECT} was replaced; its version ${generation} is kept in the bucket`)
+    return upload(source)
+  }
   if (!res.ok) throw new Error(`upload gs://${BUCKET}/${OBJECT}: HTTP ${res.status} ${await res.text()}`)
+  generation = ((await res.json()) as { generation: string }).generation
+}
+
+// ── ownership ───────────────────────────────────────────────────────────────
+const me = `${process.env.K_REVISION ?? "local"}-${crypto.randomUUID()}`
+
+/** Whether another instance works on the state, or stopped without saying so. */
+export async function taken() {
+  if (!enabled) return false
+  return Boolean(await readJson(OWNER).catch((err) => void console.error(String(err))))
+}
+
+export async function claim() {
+  if (!enabled || !safe) return
+  await writeJson(OWNER, { id: me })
+  await remove(HANDOVER)
+}
+
+/** Asks the owner to leave and waits until its last snapshot is saved. One that does not answer is taken for dead. */
+export async function takeOver(patience = { answer: 8_000, leave: 25_000 }) {
+  const started = Date.now()
+  await writeJson(HANDOVER, { id: me })
+  for (;;) {
+    const owner = await readJson(OWNER)
+    if (!owner) return console.log(`state handed over in ${Date.now() - started}ms`)
+    if (Date.now() - started > (owner.leaving ? patience.leave : patience.answer))
+      return console.error(`state owner ${owner.id} did not hand over; taking its last snapshot`)
+    await Bun.sleep(400)
+  }
+}
+
+/** Calls `leave` once when another instance asks for the state. */
+export function onHandover(leave: () => void, every = 2_500) {
+  if (!enabled) return
+  const timer = setInterval(async () => {
+    const asked = await readJson(HANDOVER).catch(() => undefined)
+    if (!asked || asked.id === me) return
+    clearInterval(timer)
+    await writeJson(OWNER, { id: me, leaving: true }).catch((err) => console.error(String(err)))
+    leave()
+  }, every)
+  timer.unref()
+}
+
+/** The last snapshot, for when opencode has stopped. One already running began before that, so it is not enough. */
+export async function finish(reason: string) {
+  await running
+  await backup(reason)
+  if (!enabled || (await readJson(OWNER).catch(() => undefined))?.id !== me) return
+  await remove(OWNER)
 }
 
 // ── archive ─────────────────────────────────────────────────────────────────

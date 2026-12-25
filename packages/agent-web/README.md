@@ -54,13 +54,23 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
 
 ### Limits
 
-- **State is temporary.** Sessions (SQLite under `~/.local/share/opencode`) and `/workspace` live on the
-  instance's in-memory disk. They are lost when the instance stops (scale to zero, deploy, crash).
+- With `STATE_BUCKET` set, the workspace and sessions are saved to Cloud Storage while they change and when the instance
+  stops, and restored on the next start. During a deploy the new instance stands by until its first request, then asks the
+  running one to save and leave (`server/state.ts`). A crash loses what changed since the last save. Without the bucket
+  everything is lost when the instance stops.
   Clone repositories into `/workspace` and push your results.
 - **Streams reconnect.** One event stream lasts at most one Cloud Run request timeout (1 hour). The UI
   reconnects and refetches after a drop.
 - **The agent can run shell commands** in the container as the `agent` user. Keep `ADMIN_EMAILS` to
   people you trust with that.
+
+## Notifications
+
+Settings → 완료 알림 subscribes a browser to Web Push (`server/push.ts`): a finished reply, a question or a permission
+request notifies it unless that conversation is open in front of the user. Messages carry no conversation text. The
+signing key and the subscriptions are in `agent-push.json` in opencode's data directory, so they are part of the saved
+state; deleting the file turns every browser's notifications off. `PUSH_CONTACT` (`mailto:` or `https:`) sets the contact
+push services see. iPhones offer notifications only to the app added to the Home Screen.
 
 ## Domain packs
 

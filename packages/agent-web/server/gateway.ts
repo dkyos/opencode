@@ -14,9 +14,11 @@ import * as State from "./state"
 import { domainConfig, domainIds } from "./domains"
 import { createDomains, DOMAINS, HEALTH } from "./domains-api"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
+import { createPush, PUSH } from "./push"
+import { OpenCode } from "@opencode/client"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { randomBytes } from "node:crypto"
-import { existsSync, statSync } from "node:fs"
+import { existsSync, mkdtempSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, normalize, resolve, sep } from "node:path"
 
@@ -54,9 +56,8 @@ const MODELS = (process.env.MODELS ?? "")
 const DOMAINS_DIR = resolve(process.env.DOMAINS_DIR ?? join(import.meta.dir, "..", "domains"))
 const DOMAIN_DATA_DIR = resolve(process.env.DOMAIN_DATA_DIR ?? join(tmpdir(), "agent-domains"))
 
-// Saved workspace and sessions must be in place before opencode opens its database.
-await Promise.all([
-  State.restore(WORKSPACE),
+const [taken] = await Promise.all([
+  State.taken(),
   process.env.DOMAIN_DATA_DIR
     ? undefined
     : State.fetchDomains(
@@ -104,44 +105,54 @@ async function writeGlobalInstructions() {
       "- Use a few fitting emoji, at the start of the answer or of a bullet: usually one to four per reply. None in code, files, commits or documents you write.",
       "- Bold only the key words. Use headings only in long replies, and no horizontal rules.",
       "- Do not narrate the tools you use.",
+      "- The chat draws LaTeX math ($...$ inline, $$...$$ on its own line) and ```mermaid code blocks. Use them only when a formula or a diagram explains better than words.",
       "",
     ].join("\n"),
   )
 }
 
-const child = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
-  cwd: WORKSPACE,
-  env: {
-    ...process.env,
-    OPENCODE_PASSWORD: password,
-    OPENCODE_SERVER_PASSWORD: undefined,
-    OPENCODE_CONFIG_CONTENT: configContent,
-  },
-  stdout: "inherit",
-  stderr: "inherit",
-})
+let child: Bun.Subprocess | undefined
 let stopping = false
-void child.exited.then((code) => {
-  if (stopping) return
-  console.error(`opencode serve exited (${code}); stopping gateway`)
-  void State.backup("crash").finally(() => process.exit(code || 1))
-})
-// Cloud Run allows 10 s after SIGTERM: stop opencode so its database is closed, then save the last changes.
-for (const signal of ["SIGTERM", "SIGINT"] as const) {
-  process.on(signal, () => {
-    if (stopping) return
-    stopping = true
-    child.kill(signal)
-    const deadline = setTimeout(() => process.exit(0), 9000)
-    void Promise.race([child.exited, Bun.sleep(2000)])
-      .then(() => State.backup("shutdown"))
-      .finally(() => {
-        clearTimeout(deadline)
-        process.exit(0)
-      })
+function startServer(env: Record<string, string> = {}, cwd = WORKSPACE) {
+  const started = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
+    cwd,
+    env: {
+      ...process.env,
+      OPENCODE_PASSWORD: password,
+      OPENCODE_SERVER_PASSWORD: undefined,
+      OPENCODE_CONFIG_CONTENT: configContent,
+      ...env,
+    },
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  child = started
+  void started.exited.then((code) => {
+    if (stopping || child !== started) return
+    console.error(`opencode serve exited (${code}); stopping gateway`)
+    void State.finish("crash").finally(() => process.exit(code || 1))
   })
 }
-State.schedule()
+
+async function stopServer(signal: NodeJS.Signals = "SIGTERM") {
+  const old = child
+  child = undefined
+  old?.kill(signal)
+  await Promise.race([old?.exited, Bun.sleep(3000)])
+}
+
+/** Stops opencode so its database is closed, saves the last changes and exits. */
+async function leave(reason: string, limit: number, signal?: NodeJS.Signals) {
+  if (stopping) return
+  stopping = true
+  ready = false
+  setTimeout(() => process.exit(0), limit)
+  await stopServer(signal)
+  await State.finish(reason).catch((err) => console.error(String(err)))
+  process.exit(0)
+}
+// Cloud Run allows 10 s after SIGTERM.
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => void leave("shutdown", 9000, signal))
 
 async function waitForUpstream() {
   for (let i = 0; i < 120; i++) {
@@ -170,18 +181,59 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-void waitForUpstream()
-  .then(waitForModels)
-  .then(
-    (models) => {
-      ready = true
-      console.log(`opencode ready on ${upstream} (workspace ${WORKSPACE}, ${models} chat models)`)
-    },
-    (err) => {
-      console.error(String(err))
-      process.exit(1)
-    },
-  )
+let services: { projects: Handler; domains: Handler; push: ReturnType<typeof createPush> } | undefined
+type Handler = (req: Request, url: URL) => Response | Promise<Response>
+
+/** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
+async function serve() {
+  await State.restore(WORKSPACE)
+  await State.claim().catch((err) => console.error(String(err)))
+  startServer()
+  const push = createPush({
+    file: join(State.dataDir(), "agent-push.json"),
+    client: OpenCode.make({ baseUrl: upstream, headers: { authorization } }),
+  })
+  services = {
+    projects: createProjects(WORKSPACE),
+    domains: createDomains({ root: DOMAINS_DIR, data: DOMAIN_DATA_DIR, state: State.dataDir() }),
+    push,
+  }
+  await waitForUpstream()
+  const models = await waitForModels()
+  State.schedule()
+  State.onHandover(() => void leave("handover", 25_000))
+  void push.watch()
+  ready = true
+  console.log(`opencode ready on ${upstream} (workspace ${WORKSPACE}, ${models} chat models)`)
+}
+
+// Another instance still works on the state: this is a deploy, and traffic comes only once this one is ready. So prove
+// that opencode runs, on an empty throwaway home, and take the state over when the first request shows traffic moved.
+let standby = false
+async function rehearse() {
+  const home = mkdtempSync(join(tmpdir(), "agent-standby-"))
+  const dirs = { XDG_DATA_HOME: "data", XDG_STATE_HOME: "state", XDG_CACHE_HOME: "cache" }
+  startServer(Object.fromEntries(Object.entries(dirs).map(([name, dir]) => [name, join(home, dir)])), home)
+  await waitForUpstream()
+  await waitForModels()
+  standby = true
+  console.log("standing by until the running instance hands over")
+}
+let starting: Promise<void> | undefined
+const fail = (err: unknown) => {
+  console.error(String(err))
+  process.exit(1)
+}
+function takeOver() {
+  starting ??= (async () => {
+    await stopServer()
+    await State.takeOver().catch((err) => console.error(String(err)))
+    await serve()
+    standby = false
+  })().catch(fail)
+  return starting
+}
+void (taken ? rehearse() : serve()).catch(fail)
 
 // ── auth ────────────────────────────────────────────────────────────────────
 const IAP_JWKS = createRemoteJWKSet(new URL("https://www.gstatic.com/iap/verify/public_key-jwk"))
@@ -268,27 +320,31 @@ function staticFile(pathname: string): Response {
 }
 
 // ── server ──────────────────────────────────────────────────────────────────
-const projects = createProjects(WORKSPACE)
-const domains = createDomains({ root: DOMAINS_DIR, data: DOMAIN_DATA_DIR, state: State.dataDir() })
-
 Bun.serve({
   port: PORT,
   hostname: "0.0.0.0",
   idleTimeout: 0, // SSE streams stay open; Cloud Run's request timeout is the bound
   async fetch(req) {
     const url = new URL(req.url)
-    if (url.pathname === "/healthz") return new Response(ready ? "ok" : "starting", { status: ready ? 200 : 503 })
+    if (url.pathname === "/healthz") return new Response(ready || standby ? "ok" : "starting", { status: ready || standby ? 200 : 503 })
     if (!(await allowed(req))) return new Response("Forbidden", { status: 403 })
+    if (standby && !stopping) await takeOver()
     const p = url.pathname
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
     if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null })
+    if (p.startsWith("/agent-api/") && (!ready || !services))
+      return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
     if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
-      return projects(req, url)
+      return services!.projects(req, url)
     }
     if ([DOMAINS, HEALTH].some((prefix) => p === prefix || p.startsWith(`${prefix}/`))) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
-      return domains(req, url)
+      return services!.domains(req, url)
+    }
+    if (p === PUSH || p.startsWith(`${PUSH}/`)) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return services!.push.handle(req, url)
     }
     if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)
     if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 })

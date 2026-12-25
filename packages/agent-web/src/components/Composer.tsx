@@ -9,6 +9,8 @@ const MAX_BYTES = 20 * 1024 * 1024
 
 const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
 
+export type Unsent = { text: string; files: Attachment[] }
+
 type Props = {
   busy: boolean
   disabled?: boolean
@@ -16,6 +18,8 @@ type Props = {
   model?: ModelRef
   onModel: (model: ModelRef) => void
   onSend: (text: string, files: Attachment[]) => Promise<void> | void
+  /** A message that could not be sent, put back unless something new was written. */
+  unsent?: Unsent
   onStop: () => void
   placeholder?: string
   autoFocus?: boolean
@@ -44,11 +48,16 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function Composer({ busy, disabled, models, model, onModel, onSend, onStop, placeholder, autoFocus, tools }: Props) {
+export function Composer({ busy, disabled, models, model, onModel, onSend, onStop, placeholder, autoFocus, tools, unsent }: Props) {
   const [text, setText] = useState("")
   const [files, setFiles] = useState<Attachment[]>([])
   const [notice, setNotice] = useState<string>()
   const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    if (!unsent) return
+    setText((now) => now || unsent.text)
+    setFiles((now) => (now.length ? now : unsent.files))
+  }, [unsent])
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
 
@@ -73,7 +82,7 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
 
   async function submit() {
     const value = text.trim()
-    if ((!value && files.length === 0) || busy || disabled) return
+    if ((!value && files.length === 0) || disabled) return
     const sending = files
     setText("")
     setFiles([])
@@ -128,7 +137,7 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
         ref={area}
         rows={1}
         value={text}
-        placeholder={placeholder ?? "무엇이든 맡겨 보세요"}
+        placeholder={busy ? "이어서 물어볼 내용을 미리 보낼 수 있어요" : (placeholder ?? "무엇이든 맡겨 보세요")}
         enterKeyHint={touch ? "enter" : "send"}
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => {
@@ -191,13 +200,14 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
               <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
             </svg>
           </button>
-        ) : (
-          <button className="send" onClick={() => void submit()} disabled={!canSend} title="보내기" aria-label="보내기">
+        ) : null}
+        {!busy || canSend ? (
+          <button className="send" onClick={() => void submit()} disabled={!canSend} title={busy ? "답변이 끝나면 보내기" : "보내기"} aria-label="보내기">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
               <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-        )}
+        ) : null}
       </div>
     </div>
   )
