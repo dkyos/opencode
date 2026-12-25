@@ -294,13 +294,18 @@ export function useModels() {
   useEffect(() => {
     let stopped = false
     let attempt = 0
+    let started = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
+      const order = ++started
       try {
         const [list, def, site] = await Promise.all([
           client.model.list({ types: ["chat"] }),
           client.model.default().catch(() => ({ data: null })),
           siteConfig(),
         ])
+        // A later load has asked since, and knows more.
+        if (stopped || order !== started) return
         setUnsaved(site.saving === false)
         // The gateway's MODELS allow list hides models this deployment cannot call.
         const allowed = site.models ? new Set(site.models) : undefined
@@ -317,21 +322,34 @@ export function useModels() {
         // Prefer a configured provider over the free "opencode" models that are always listed.
         const first = usable.find((m) => m.providerID !== "opencode") ?? usable[0]
         setFallback(configured ? ref(configured) : (d ?? (first ? ref(first) : undefined)))
-        // The server's catalog can still be loading right after a cold start: ask again shortly.
-        if (list.data.length === 0) retry()
+        // Right after a cold start the catalog fills in steps, Auto last. model.updated tells of each, unless it came
+        // before the event stream was open: ask again shortly.
+        if (list.data.length === 0 || (wanted && !configured)) retry()
       } catch {
-        setModels([])
-        retry()
+        if (order === started) retry()
       }
     }
     const retry = () => {
       if (stopped || attempt >= 10) return
       attempt++
-      setTimeout(() => void (stopped || load()), Math.min(5000, 1000 * attempt))
+      clearTimeout(timer)
+      timer = setTimeout(() => void load(), Math.min(5000, 1000 * attempt))
+    }
+    const refresh = () => {
+      attempt = 0
+      clearTimeout(timer)
+      timer = setTimeout(() => void load(), 200)
     }
     void load()
+    const offEvent = onEvent((event) => {
+      if (event.type === "model.updated") refresh()
+    })
+    const offReconnect = onReconnect(refresh)
     return () => {
       stopped = true
+      clearTimeout(timer)
+      offEvent()
+      offReconnect()
     }
   }, [])
   return { models, fallback, unsaved }
