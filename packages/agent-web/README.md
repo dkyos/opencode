@@ -91,6 +91,26 @@ A message sent while the agent works is read at its next step; 끝난 뒤 keeps 
 into a goal (opencode's `/goal`): a reviewer checks each reply and the agent goes on until the goal is met, at most 50
 rounds. A restart pauses a goal.
 
+## CLI
+
+`./run.sh cli` installs opencode's TUI as `agent`, with the plugin above: Auto as the default model, the repeat guard, and
+a budget of $5 per request without a step limit (`AGENT_CLI_BUDGET_USD`, `AGENT_CLI_STEPS`, read at install time). An
+existing `~/.config/agent/opencode.json` is kept. After reinstalling, `agent service restart` moves a running background
+server to the new version. MCP servers are added with `agent mcp add`, which saves them and signs in with OAuth.
+
+Local models: opencode finds a running Ollama or LM Studio by itself. It takes the model's own context size, while Ollama
+serves `OLLAMA_CONTEXT_LENGTH`, so set both to the same number or long tasks lose their beginning:
+
+```bash
+OLLAMA_CONTEXT_LENGTH=32768 ollama serve
+```
+
+```json
+{ "providers": { "ollama": { "models": { "gpt-oss:20b": { "limit": { "context": 32768, "output": 8192 } } } } } }
+```
+
+Auto picks among models of one provider, so it does not mix local and cloud models.
+
 ## Connectors
 
 Settings → 커넥터 adds remote MCP servers for every project (`server/connectors.ts`, `plugin/connectors.ts`). They are kept in

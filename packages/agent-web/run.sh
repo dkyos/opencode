@@ -57,6 +57,10 @@ case "${cmd}" in
     mkdir -p "${lib}" "${bin}"
     install -m 755 "${ROOT}/packages/cli/dist/agent/cli-${target}/bin/opencode" "${lib}/agent.new"
     mv -f "${lib}/agent.new" "${lib}/agent"
+    # The same plugin as the web app. Coding tasks run long, so no step limit here and a larger budget.
+    (cd "${HERE}" && bun build plugin/index.ts --target=bun --outfile="${lib}/plugin/index.js" >/dev/null)
+    (unset DEFAULT_MODEL; AGENT_STEPS="${AGENT_CLI_STEPS:-0}" AGENT_BUDGET_USD="${AGENT_CLI_BUDGET_USD:-5}" \
+      bun "${HERE}/server/loop.ts" "${lib}/plugin") > "${lib}/config.json"
     project="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
     cat > "${bin}/agent" <<SH
 #!/bin/sh
@@ -64,6 +68,7 @@ case "${cmd}" in
 export OPENCODE_APP_NAME=agent
 export GOOGLE_CLOUD_PROJECT="\${GOOGLE_CLOUD_PROJECT:-${project}}"
 export GOOGLE_VERTEX_LOCATION="\${GOOGLE_VERTEX_LOCATION:-global}"
+export OPENCODE_CONFIG_CONTENT="\${OPENCODE_CONFIG_CONTENT:-\$(cat "${lib}/config.json")}"
 exec "${lib}/agent" "\$@"
 SH
     chmod 755 "${bin}/agent"
@@ -72,7 +77,7 @@ SH
     [[ -f "${conf}/opencode.json" ]] || cat > "${conf}/opencode.json" <<JSON
 {
   "\$schema": "https://opencode.ai/config.json",
-  "model": "${DEFAULT_MODEL:-google-vertex/gemini-3.8-flash}",
+  "model": "${DEFAULT_MODEL:-google-vertex/auto}",
   "update": "disable"
 }
 JSON

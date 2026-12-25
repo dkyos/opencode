@@ -5,7 +5,7 @@
  * AUTO_MODELS ("provider/fast,balanced,strong") are the models Auto picks from (plugin/auto); empty leaves Auto out. Auto
  * itself, "provider/auto", is an alias of the fast one that the plugin sends elsewhere.
  *
- * `bun server/loop.ts` prints it for ./run.sh server.
+ * `bun server/loop.ts [plugin]` prints it for ./run.sh server and cli.
  */
 import { resolve } from "node:path"
 
@@ -41,5 +41,5 @@ function positive(value: string | undefined, fallback: number) {
 
 if (import.meta.main) {
   const model = process.env.DEFAULT_MODEL
-  console.log(JSON.stringify({ ...(model ? { model } : {}), ...loopConfig(resolve(import.meta.dir, "../plugin")) }))
+  console.log(JSON.stringify({ ...(model ? { model } : {}), ...loopConfig(process.argv[2] ?? resolve(import.meta.dir, "../plugin")) }))
 }

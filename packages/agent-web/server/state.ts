@@ -35,9 +35,9 @@ export const enabled = BUCKET !== ""
 
 type Roots = { workspace: string; data: string }
 
-/** opencode's data directory. */
+/** opencode's data directory; the `agent` CLI has its own (OPENCODE_APP_NAME, packages/util/src/global.ts). */
 export const dataDir = () =>
-  resolve(process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? "/tmp", ".local", "share"), "opencode")
+  resolve(process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? "/tmp", ".local", "share"), process.env.OPENCODE_APP_NAME || "opencode")
 
 const roots = (workspace: string): Roots => ({ workspace: resolve(workspace), data: dataDir() })
 
