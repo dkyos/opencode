@@ -1,5 +1,6 @@
 import type { SessionMessageInfo } from "@opencode/client"
 import { client } from "./api"
+import { following, PAGE } from "./paging"
 
 /** A conversation as Markdown: user turns as quotes, assistant text as written, tools as one line each. */
 export function toMarkdown(title: string, messages: SessionMessageInfo[]): string {
@@ -36,8 +37,14 @@ export function fileName(title: string, ext: string) {
   return `${base}.${ext}`
 }
 
-/** Downloads a session's latest 200 messages as a Markdown file. */
+/** Downloads a session as a Markdown file. */
 export async function exportSession(sessionID: string, title: string) {
-  const page = await client.message.list({ sessionID, limit: 200, order: "desc" })
-  download(fileName(title, "md"), toMarkdown(title, [...page.data].reverse()))
+  const messages: SessionMessageInfo[] = []
+  for (let cursor: string | undefined; ; ) {
+    const page = await client.message.list(cursor ? { sessionID, limit: PAGE, cursor } : { sessionID, limit: PAGE, order: "asc" })
+    messages.push(...page.data)
+    cursor = following(page)
+    if (!cursor) break
+  }
+  download(fileName(title, "md"), toMarkdown(title, messages))
 }

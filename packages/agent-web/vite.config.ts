@@ -1,10 +1,9 @@
-import { join } from "node:path"
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./server/sandbox"
-// Uses bun:sqlite, so the package scripts run Vite with `bun --bun`.
-import { createDomains, DOMAINS, HEALTH } from "./server/domains-api"
 import { createProjects, PREFIX as PROJECTS } from "./server/projects"
+// Uses bun:sqlite, so the package scripts run Vite with `bun --bun`.
+import { createSearch, SEARCH } from "./server/search"
 import { dataDir } from "./server/state"
 
 // Dev: the browser talks to Vite, which forwards API calls to a local `opencode serve`
@@ -23,14 +22,9 @@ export default defineConfig({
           for (const [name, value] of Object.entries(SANDBOX_HEADERS)) res.setHeader(name, value)
           res.end(SANDBOX_PAGE)
         })
-        // The gateway's own APIs. The workspace is DEV_WORKSPACE (default: cwd); the domain data is DOMAIN_DATA_DIR.
+        // The gateway's own APIs. The workspace is DEV_WORKSPACE (default: cwd).
         const projects = createProjects(process.env.DEV_WORKSPACE ?? process.cwd())
-        const domains = createDomains({
-          root: join(import.meta.dirname, "domains"),
-          data: process.env.DOMAIN_DATA_DIR ?? ".",
-          state: dataDir(),
-        })
-        for (const [prefix, handler] of [[PROJECTS, projects], [DOMAINS, domains], [HEALTH, domains]] as const)
+        for (const [prefix, handler] of [[PROJECTS, projects], [SEARCH, createSearch(dataDir())]] as const)
           server.middlewares.use(prefix, async (req, res) => {
             const chunks: Buffer[] = []
             for await (const chunk of req) chunks.push(chunk as Buffer)

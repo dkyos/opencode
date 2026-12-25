@@ -15,9 +15,9 @@ browser ──IAP (Google login)──▶ gateway :8080 ──Basic auth──�
   - Streaming text, collapsible tool calls and reasoning
   - Permission prompts (allow once, always, or reject)
   - Model picker and a stop button
-- **Gateway** (`server/gateway.ts`, Bun): starts `opencode serve` on loopback with a random password
+- **Gateway** (`server/gateway.ts`, Bun): starts `opencode serve --service` on loopback with a random password
   and proxies `/api`, `/auth` and `/openapi.json` to it. It re-checks IAP for every request.
-  `AUTH_DISABLED=1` turns the check off, for local runs only.
+  `AUTH_DISABLED=1` turns the check off, for local runs only: the gateway then listens on this computer alone.
 - The UI lives in its own package, so merging upstream (`anomalyco/opencode`) rarely conflicts with it.
 
 ## Local development
@@ -56,7 +56,10 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
 
 - With `STATE_BUCKET` set, the workspace and sessions are saved to Cloud Storage while they change and when the instance
   stops, and restored on the next start. During a deploy the new instance stands by until its first request, then asks the
-  running one to save and leave (`server/state.ts`). A crash loses what changed since the last save. Without the bucket
+  running one to save and leave (`server/state.ts`). A crash loses what changed since the last save.
+  Replies a stop or crash cut off go on after the next start: only `--service` mode does that. Tools of the step that
+  was cut off can run twice. The next start needs a request, since the instance count drops to 0 without any: a long
+  run whose page is closed may pause until somebody opens the app. Without the bucket
   everything is lost when the instance stops.
   Clone repositories into `/workspace` and push your results.
 - **Streams reconnect.** One event stream lasts at most one Cloud Run request timeout (1 hour). The UI
@@ -72,18 +75,18 @@ signing key and the subscriptions are in `agent-push.json` in opencode's data di
 state; deleting the file turns every browser's notifications off. `PUSH_CONTACT` (`mailto:` or `https:`) sets the contact
 push services see. iPhones offer notifications only to the app added to the Home Screen.
 
-## Domain packs
+## Agent loop
 
-`domains/<id>/` holds what the agent needs to answer in one area: `SKILL.md` (when and how) `pack.json` (what the settings screen shows)
-and `mcp.ts` (a stdio MCP server over `<DOMAIN_DATA_DIR>/<id>.sqlite`). `server/domains.ts` turns the packs into opencode config; a pack without its
-data file is left out. `./run.sh server` loads them from disk. On Cloud Run the
-gateway fetches the data from `gs://<STATE_BUCKET>/domains/` at start, so upload it with `./run.sh data` and then deploy;
-if that fails, the chat still starts without the domain.
+What agent-web adds to opencode's loop is in `plugin/`, configured by `server/loop.ts`:
 
-- `pharm`: Korean medicine lookups. Build the data with `./run.sh kms` in the prepharm repository, expected next to this
-  one (or set `DOMAIN_DATA_DIR`). Interaction notes marked `reviewed: false` come from an unreviewed draft.
-  The user's own health records (medicines, allergies, conditions, reviews, notes, birth date, pregnancy) are kept in
-  `health.db` in opencode's data directory. `check` and `info` always apply them. They are personal data: tool results
-  go to the model provider and stay in the session history, so deleting a record does not remove those copies.
+| Limit | Default | Set with |
+|---|---|---|
+| Model steps per turn; the last one answers without tools | 30 | `AGENT_STEPS` (0: none) |
+| Dollars per request, subagents and goal rounds included. At 80% the model is told to wrap up, at 100% tools are refused | 1 | `AGENT_BUDGET_USD` (0: none) |
+| The same call with the same result, with nothing new in between | 3 | `REPEATS` in `plugin/index.ts` |
 
-`PHARM_DB=<path>/pharm.sqlite bun test` also checks the known risky pairs against the real data.
+The budget counts catalog prices, so models without a price never reach it. It starts over when a restart resumes a reply.
+
+A message sent while the agent works is read at its next step; 끝난 뒤 keeps it for after the reply. 목표 turns a message
+into a goal (opencode's `/goal`): a reviewer checks each reply and the agent goes on until the goal is met, at most 50
+rounds. A restart pauses a goal.

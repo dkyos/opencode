@@ -8,10 +8,10 @@ import { ArtifactPanel } from "./components/ArtifactPanel"
 import { Settings } from "./components/Settings"
 import { ProjectList, ProjectPage } from "./components/Projects"
 import { useProjects } from "./projects"
-import { groupTurns, withSending, type Sending } from "./turns"
+import { groupTurns, withSending, type Sending, type Entry } from "./turns"
 import { loadSettings } from "./settings"
 import { goToPlace, placeOf, readPlace, savePlace } from "./reading"
-import { useConversation, useModels, useSessions } from "./store"
+import { siteConfig, useConversation, useModels, useSessions } from "./store"
 import { useSubagents } from "./subagents"
 import { canDictate, dictationModel } from "./dictation"
 import { Aside } from "./components/Aside"
@@ -19,9 +19,11 @@ import { QuoteButton } from "./components/QuoteButton"
 import { ContextMeter } from "./components/ContextMeter"
 import { QuestionCard } from "./components/Question"
 import { Queue } from "./components/Queue"
+import { GoalBar } from "./components/GoalBar"
+import { sendGoal, useGoal } from "./goal"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment, type Unsent } from "./components/Composer"
-import { MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
+import { isGoalStart, MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
 /** #/s/<session>, #/projects, #/p/<project>, or the new-chat screen. */
@@ -66,6 +68,9 @@ function useMedia(query: string): boolean {
   return match
 }
 
+/** What came before a reply was the user setting a goal. */
+const isGoalEntry = (entry: Entry | undefined) => entry?.kind === "message" && isGoalStart(entry.message)
+
 export function App() {
   const [route, go, goProject] = useRoute()
   const sessionID = route.session
@@ -75,7 +80,7 @@ export function App() {
   const { sessions, reload: reloadSessions } = useSessions()
   const conversation = useConversation(sessionID)
   const subagents = useSubagents(sessionID)
-  const { models, fallback } = useModels()
+  const { models, fallback, unsaved } = useModels()
   const [model, setModel] = useState<ModelRef>()
   const [error, setError] = useState<string>()
   const [unsent, setUnsent] = useState<Unsent & { sessionID: string | undefined }>()
@@ -133,6 +138,8 @@ export function App() {
     },
     [groups, mobile],
   )
+  const goal = useGoal(sessionID, directory)
+  const [goalMode, setGoalMode] = useState(false)
   const activeModel = session?.model ?? model ?? fallback
 
   useEffect(() => {
@@ -159,6 +166,11 @@ export function App() {
       const key = groupTurns(conversation.messages).find((entry) =>
         entry.kind === "turn" ? entry.messages.some((m) => m.id === jump.messageID) : entry.key === jump.messageID,
       )?.key
+      // Further back than what is loaded: this runs again with the page before.
+      if (!key && conversation.older) {
+        pinned.current = false
+        return void conversation.loadOlder()
+      }
       setJump(undefined)
       if (key && goToPlace(el, { key, offset: 24 })) {
         pinned.current = false
@@ -169,8 +181,25 @@ export function App() {
         )
       }
     }
+    // Older messages came in above: what was being read stays where it is.
+    const before = growing.current
+    if (before && conversation.messages[0]?.id !== before.first) {
+      growing.current = undefined
+      el.scrollTop = before.top + el.scrollHeight - before.height
+    }
     if (pinned.current) el.scrollTop = el.scrollHeight
   }, [jump, sessionID, conversation.loaded, conversation.messages, conversation.permissions, conversation.forms, subagents, sending])
+  const growing = useRef<{ first: string | undefined; top: number; height: number }>(undefined)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  async function showOlder() {
+    const el = scroller.current
+    if (!el) return
+    pinned.current = false
+    growing.current = { first: conversation.messages[0]?.id, top: el.scrollTop, height: el.scrollHeight }
+    setLoadingOlder(true)
+    await conversation.loadOlder()
+    setLoadingOlder(false)
+  }
   const placing = useRef<ReturnType<typeof setTimeout>>(undefined)
   function rememberPlace(el: HTMLElement) {
     clearTimeout(placing.current)
@@ -184,16 +213,18 @@ export function App() {
   useLayoutEffect(() => {
     clearTimeout(placing.current)
     returning.current = sessionID
+    growing.current = undefined
     pinned.current = true
     setAway(false)
     setQuote(undefined)
+    setGoalMode(false)
     setAsideOpen(false)
     setError(undefined)
     setPanel((current) => (current?.key || (current?.artifact && !current.artifact.path) ? undefined : current))
   }, [sessionID])
 
   /** Shows a message before the server knows it. */
-  function announce(text: string, files: ReadonlyArray<{ uri: string; name?: string }>, replaces?: string): Sending {
+  function announce(text: string, files: ReadonlyArray<{ uri: string; name?: string }>, replaces?: string, later?: boolean): Sending {
     pinned.current = true
     const next: Sending = {
       message: {
@@ -208,8 +239,8 @@ export function App() {
       },
       sessionID,
       fresh: !sessionID,
-      // While the agent works a message waits for its turn; the queue above the composer can move it forward.
       queued: Boolean(sessionID && conversation.busy),
+      later,
       replaces,
     }
     setSending(next)
@@ -218,7 +249,7 @@ export function App() {
 
   async function prompt(
     id: string,
-    { message, queued }: Sending,
+    { message, queued, later }: Sending,
     files: ReadonlyArray<{ uri: string; name?: string }>,
   ) {
     conversation.setBusy(true)
@@ -226,7 +257,7 @@ export function App() {
       sessionID: id,
       id: message.id,
       text: message.text,
-      delivery: queued ? "queue" : undefined,
+      delivery: queued && later ? "queue" : undefined,
       files: files.length ? files.map((file) => ({ uri: file.uri, name: file.name })) : undefined,
     })
   }
@@ -249,27 +280,49 @@ export function App() {
     }
   }
 
-  async function send(text: string, files: Attachment[]) {
+  async function send(text: string, files: Attachment[], later?: boolean) {
     setError(undefined)
     setUnsent(undefined)
+    if (goalMode) return startGoal(text, files)
     const wasBusy = Boolean(sessionID && conversation.busy)
     let id = sessionID
-    const next = announce(text, files)
+    const next = announce(text, files, undefined, later)
     try {
       if (!id) {
-        const created = await client.session.create({
-          model: activeModel,
-          location: pageProject ? { directory: pageProject.directory } : undefined,
-        })
-        id = created.id
-        setSending((now) => now && { ...now, sessionID: created.id })
-        if (!searchDraft) await setSearch(id, false, created.permissions ?? [])
+        id = await createChat()
+        setSending((now) => now && { ...now, sessionID: id })
         go(id)
         void reloadSessions()
       }
       await prompt(id, next, files)
     } catch (err) {
       failed(err, wasBusy, { text, files, sessionID: id })
+    }
+  }
+
+  async function createChat() {
+    // Asked for now, not taken from what is loaded so far: without it the chat would work in a folder nobody saves.
+    const directory = pageProject?.directory ?? (await siteConfig()).workspace
+    const created = await client.session.create({ model: activeModel, location: directory ? { directory } : undefined })
+    if (!searchDraft) await setSearch(created.id, false, created.permissions ?? [])
+    return created.id
+  }
+
+  /** The agent works on until a reviewer finds the goal met. */
+  async function startGoal(text: string, files: Attachment[]) {
+    const wasBusy = Boolean(sessionID && conversation.busy)
+    let id = sessionID
+    try {
+      if (files.length) throw new Error("목표에는 파일을 붙일 수 없어요. 파일은 먼저 메시지로 보내 주세요.")
+      id ??= await createChat()
+      await sendGoal(id, text)
+      setGoalMode(false)
+      if (id === sessionID) return
+      go(id)
+      void reloadSessions()
+    } catch (err) {
+      failed(err, wasBusy, { text, files, sessionID })
+      if (id !== sessionID) await client.session.remove({ sessionID: id! }).catch(() => {})
     }
   }
 
@@ -318,8 +371,8 @@ export function App() {
       const asked = conversation.messages
         .slice(0, index)
         .reverse()
-        .find((m): m is SessionMessageUser => m.type === "user")
-      if (asked) void rewind(asked, asked.text)
+        .find((m) => m.type === "user" || isGoalStart(m))
+      if (asked?.type === "user") void rewind(asked, asked.text)
     },
     onFork: (message) => void fork(message),
   }
@@ -328,7 +381,7 @@ export function App() {
     if (!sessionID) return
     try {
       const index = conversation.messages.findIndex((m) => m.id === reply.id)
-      const next = conversation.messages.slice(index + 1).find((m) => m.type === "user")
+      const next = conversation.messages.slice(index + 1).find((m) => m.type === "user" || isGoalStart(m))
       const created = await client.session.fork({ sessionID, before: next?.id })
       // The server names it "… (fork #1)".
       const base = (session?.title ?? "대화").replace(/ \(갈래 \d+\)$/, "")
@@ -380,9 +433,9 @@ export function App() {
     }
   }
 
-  const visible = withSending(conversation.messages, sending).filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction")
+  const visible = withSending(conversation.messages, sending).filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction" || isGoalStart(m))
   const last = visible[visible.length - 1]
-  const waiting = (conversation.busy || Boolean(sending)) && conversation.forms.length === 0 && (!last || last.type === "user")
+  const waiting = (conversation.busy || Boolean(sending)) && conversation.forms.length === 0 && (!last || last.type === "user" || last.type === "synthetic")
   const entries = groupTurns(visible)
   const lastTurn = entries.findLast((entry) => entry.kind === "turn")
   const empty = !sessionID && !sending
@@ -403,6 +456,7 @@ export function App() {
       unsent={unsent?.sessionID === sessionID ? unsent : undefined}
       autoFocus={!mobile}
       tools={
+        <>
         <button
           className={`tool-toggle${searchOn ? " on" : ""}`}
           onClick={() => void toggleSearch()}
@@ -415,8 +469,21 @@ export function App() {
           </svg>
           <span>웹 검색</span>
         </button>
+        <button
+          className={`tool-toggle${goalMode ? " on" : ""}`}
+          onClick={() => setGoalMode(!goalMode)}
+          title="목표를 이룰 때까지 결과를 검토하며 이어서 작업해요"
+          aria-pressed={goalMode}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+            <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.3" />
+            <circle cx="8" cy="8" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.3" />
+          </svg>
+          <span>목표</span>
+        </button>
+        </>
       }
-      placeholder={pageProject ? `${pageProject.name}에서 새 대화 시작` : "무엇이든 물어보세요"}
+      placeholder={goalMode ? "이룰 목표와 확인할 기준을 적어 주세요" : pageProject ? `${pageProject.name}에서 새 대화 시작` : "무엇이든 물어보세요"}
     />
   )
 
@@ -551,6 +618,11 @@ export function App() {
             </button>
           ) : null}
         </header>
+        {unsaved ? (
+          <div className="error-box unsaved">
+            저장된 대화를 불러오지 못해 지금은 아무것도 저장되지 않아요. 새 대화를 시작하기 전에 서버를 다시 시작해 주세요.
+          </div>
+        ) : null}
         {route.projects ? (
           <ProjectList
             projects={projects}
@@ -613,13 +685,19 @@ export function App() {
               }}
             >
               <div className="thread">
-                {entries.map((entry) => (
+                {conversation.older ? (
+                  <button className="btn ghost older" onClick={() => void showOlder()} disabled={loadingOlder}>
+                    {loadingOlder ? "불러오는 중…" : "이전 메시지 더 보기"}
+                  </button>
+                ) : null}
+                {entries.map((entry, i) => (
                   <div key={entry.key} data-entry={entry.key}>
                     {entry.kind === "turn" ? (
                       <TurnView
                         messages={entry.messages}
                         live={conversation.busy && entry === entries.at(-1)}
-                        last={entry === lastTurn}
+                        // A goal is no message to ask again: regenerating would drop what came before it.
+                        last={entry === lastTurn && !isGoalEntry(entries[i - 1])}
                         actions={actions}
                         agents={subagents}
                       />
@@ -658,6 +736,7 @@ export function App() {
                   </svg>
                 </button>
               ) : null}
+              {sessionID && goal ? <GoalBar sessionID={sessionID} goal={goal} /> : null}
               {conversation.queued.length || sending?.queued ? (
                 <Queue
                   items={conversation.queued}

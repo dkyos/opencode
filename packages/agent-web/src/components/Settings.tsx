@@ -1,8 +1,6 @@
 import { useState } from "react"
 import { FONTS, applySettings, type Settings as Prefs, type TextSize, type Theme } from "../settings"
 import { ConnectorSettings } from "./Connectors"
-import { DatasetSettings } from "./Datasets"
-import { HealthSettings } from "./Health"
 import { NotificationSettings } from "./Notifications"
 
 const SIZES: { value: TextSize; label: string }[] = [
@@ -16,7 +14,7 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "dark", label: "다크" },
 ]
 
-const TABS = { general: "일반", health: "건강기록", datasets: "데이터셋", connectors: "커넥터" }
+const TABS = { general: "일반", connectors: "커넥터" }
 type Tab = keyof typeof TABS
 
 export function Settings({ prefs, onChange, onClose, initialTab = "general" }: {
@@ -89,10 +87,6 @@ export function Settings({ prefs, onChange, onClose, initialTab = "general" }: {
             <p className="modal-note">이 브라우저에만 저장됩니다.</p>
             <NotificationSettings />
           </div>
-        ) : tab === "health" ? (
-          <HealthSettings />
-        ) : tab === "datasets" ? (
-          <DatasetSettings />
         ) : (
           <ConnectorSettings />
         )}

@@ -14,7 +14,7 @@
  * Without STATE_BUCKET every function here is a no-op.
  */
 import { Database } from "bun:sqlite"
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 
@@ -58,9 +58,9 @@ const objectUrl = (object: string) => `${API}/storage/v1/b/${BUCKET}/o/${encodeU
 /** The saved state this instance last read or wrote; "0" when there was none. */
 let generation = "0"
 
-async function download(object: string, target: string, signal?: AbortSignal): Promise<boolean> {
+async function download(object: string, target: string): Promise<boolean> {
   const url = `${objectUrl(object)}?alt=media`
-  const res = await fetch(url, { headers: { authorization: `Bearer ${await token()}` }, signal })
+  const res = await fetch(url, { headers: { authorization: `Bearer ${await token()}` } })
   if (res.status === 404) return false
   if (!res.ok) throw new Error(`download gs://${BUCKET}/${object}: HTTP ${res.status} ${await res.text()}`)
   await Bun.write(target, res)
@@ -127,12 +127,21 @@ export async function claim() {
 /** Asks the owner to leave and waits until its last snapshot is saved. One that does not answer is taken for dead. */
 export async function takeOver(patience = { answer: 8_000, leave: 25_000 }) {
   const started = Date.now()
-  await writeJson(HANDOVER, { id: me })
+  let asked = false
+  let leaving = false
   for (;;) {
-    const owner = await readJson(OWNER)
-    if (!owner) return console.log(`state handed over in ${Date.now() - started}ms`)
-    if (Date.now() - started > (owner.leaving ? patience.leave : patience.answer))
-      return console.error(`state owner ${owner.id} did not hand over; taking its last snapshot`)
+    // One failed request says nothing about the owner: going on now would restore a state it is still writing.
+    try {
+      if (!asked) await writeJson(HANDOVER, { id: me })
+      asked = true
+      const owner = await readJson(OWNER)
+      if (!owner) return console.log(`state handed over in ${Date.now() - started}ms`)
+      leaving = Boolean(owner.leaving)
+    } catch (err) {
+      console.error(String(err))
+    }
+    if (Date.now() - started > (leaving ? patience.leave : patience.answer))
+      return console.error("the state owner did not hand over; taking its last snapshot")
     await Bun.sleep(400)
   }
 }
@@ -153,17 +162,25 @@ export function onHandover(leave: () => void, every = 2_500) {
 /** The last snapshot, for when opencode has stopped. One already running began before that, so it is not enough. */
 export async function finish(reason: string) {
   await running
-  await backup(reason)
+  if (!(await backup(reason))) await backup(`${reason}, again`)
   if (!enabled || (await readJson(OWNER).catch(() => undefined))?.id !== me) return
   await remove(OWNER)
 }
 
 // ── archive ─────────────────────────────────────────────────────────────────
 async function tar(args: string[]) {
-  const proc = Bun.spawn(["tar", ...args], { stdout: "ignore", stderr: "pipe" })
+  const proc = Bun.spawn(["tar", ...args], { stdout: "ignore", stderr: "pipe", env: { ...process.env, LC_ALL: "C" } })
   const [code, err] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
-  if (code !== 0) throw new Error(`tar ${args[0]}: ${err.trim()}`)
+  if (code !== 0 && !onlyChanged(code, err)) throw new Error(`tar ${args[0]}: ${err.trim()}`)
 }
+
+/** GNU tar's exit code 1 for files written while it read them, such as logs: the archive is whole, so it is kept. */
+export const onlyChanged = (code: number, err: string) =>
+  code === 1 &&
+  err
+    .trim()
+    .split("\n")
+    .every((line) => /: (file changed as we read it|File removed before we read it|File shrank by \d+ bytes; padding with zeros)$/.test(line))
 
 /** Paths relative to "/" so the archive restores to the same absolute locations. */
 const rel = (path: string) => relative("/", path)
@@ -238,14 +255,25 @@ async function snapshot({ workspace, data }: Roots, out: string) {
 // ── lifecycle ───────────────────────────────────────────────────────────────
 let paths: Roots | undefined
 let last = ""
-let running: Promise<void> | undefined
+let running: Promise<boolean> | undefined
 // Set only after a restore succeeded (or found nothing): an instance that could not read the saved state must not
 // overwrite it with an empty one.
 let safe = false
 
-export async function restore(workspace: string) {
+/** Whether what happens here outlives this instance; the app warns the user when it does not. */
+export const saving = () => !enabled || safe
+
+export async function restore(workspace: string, pauses = [500, 1_500, 4_000]) {
   paths = roots(workspace)
   if (!enabled) return
+  for (const pause of [...pauses, undefined]) {
+    if (await tryRestore(paths)) return
+    if (pause !== undefined) await Bun.sleep(pause)
+  }
+  console.error("STATE RESTORE FAILED, backups disabled for this instance")
+}
+
+async function tryRestore(paths: Roots) {
   const archive = join(tmpdir(), "agent-state-restore.tar.gz")
   const started = Date.now()
   try {
@@ -259,40 +287,21 @@ export async function restore(workspace: string) {
     } else console.log(`no saved state at gs://${BUCKET}/${OBJECT}; starting fresh`)
     safe = true
     last = fingerprint(paths)
+    return true
   } catch (err) {
-    console.error(`STATE RESTORE FAILED, backups disabled for this instance: ${err instanceof Error ? err.message : err}`)
+    console.error(`state restore failed: ${err instanceof Error ? err.message : err}`)
+    return false
   }
 }
 
-/**
- * Fetches domain data (domains/<file> in the bucket, uploaded by `run.sh data`) into `target`. A file that is missing
- * or fails only costs its domain, never the start. `target` must be outside the backed-up folders.
- */
-export async function fetchDomains(files: string[], target: string) {
-  if (!enabled) return
-  mkdirSync(target, { recursive: true })
-  await Promise.all(
-    files.map(async (file) => {
-      const part = join(target, `${file}.part`)
-      try {
-        if (!(await download(`domains/${file}`, part, AbortSignal.timeout(30_000))))
-          return console.error(`domain data gs://${BUCKET}/domains/${file} not found`)
-        renameSync(part, join(target, file))
-        console.log(`domain data ${file}: ${(statSync(join(target, file)).size / 1e6).toFixed(1)} MB`)
-      } catch (err) {
-        console.error(`domain data ${file} failed: ${err instanceof Error ? err.message : err}`)
-      }
-    }),
-  )
-}
-
-export function backup(reason: string): Promise<void> {
-  if (!enabled || !safe || !paths) return Promise.resolve()
+/** False when there was something to save and that failed. */
+export function backup(reason: string): Promise<boolean> {
+  if (!enabled || !safe || !paths) return Promise.resolve(true)
   if (running) return running
   const roots = paths
   running = (async () => {
     const now = fingerprint(roots)
-    if (now === last) return
+    if (now === last) return true
     const archive = join(tmpdir(), "agent-state-backup.tar.gz")
     const started = Date.now()
     try {
@@ -300,8 +309,10 @@ export function backup(reason: string): Promise<void> {
       await upload(archive)
       last = now
       console.log(`state saved (${reason}, ${(statSync(archive).size / 1e6).toFixed(1)} MB, ${Date.now() - started}ms)`)
+      return true
     } catch (err) {
       console.error(`state backup failed (${reason}): ${err instanceof Error ? err.message : err}`)
+      return false
     } finally {
       rmSync(archive, { force: true })
     }

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { marked } from "marked"
 import { renderMarkdown } from "../src/markdown"
 
-test("keeps ranges written with a tilde, which decide how much medicine someone takes", () => {
+test("keeps ranges written with a tilde", () => {
   expect(renderMarkdown("1회 1~2캡슐(만 8세~15세 미만 1캡슐), 1일 1~3회")).toContain(
     "1회 1~2캡슐(만 8세~15세 미만 1캡슐), 1일 1~3회",
   )

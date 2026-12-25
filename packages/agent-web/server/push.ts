@@ -3,7 +3,7 @@
  *
  * Messages are encrypted for one browser (RFC 8291) and signed with this deployment's own key (VAPID, RFC 8292), so
  * the push services in between see only when and how much. They carry no conversation text either: a notification is
- * shown on lock screens, and these conversations can be about health.
+ * shown on lock screens, and conversations can be private.
  *
  * The key and the subscriptions live in one file in opencode's data directory, which server/state.ts carries across
  * Cloud Run instances.

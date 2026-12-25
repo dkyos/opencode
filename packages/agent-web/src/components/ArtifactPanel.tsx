@@ -46,7 +46,8 @@ function useFile(artifact?: Artifact, directory?: string) {
       cancelled = true
       if (url) URL.revokeObjectURL(url)
     }
-  }, [artifact, directory])
+  // Not the object: it is a new one whenever the conversation changes, with every piece of a streamed reply.
+  }, [artifact?.id, artifact?.path, artifact?.language, artifact?.content === undefined, directory])
   return state
 }
 

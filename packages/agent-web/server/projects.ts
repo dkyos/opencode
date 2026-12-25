@@ -99,6 +99,21 @@ export function createProjects(workspace: string) {
     await writeInstructions(project)
   }
 
+  const last = new Map<string, Promise<unknown>>()
+  /** Changes one project after the other, each from what is saved then: an upload may take longer than an edit. */
+  function change(id: string, edit: (project: Meta) => unknown): Promise<Response> {
+    const run = async () => {
+      const project = await meta(id)
+      if (!project) return fail(404, "project not found")
+      await edit(project)
+      await save(project)
+      return json(await summary(project))
+    }
+    const next = (last.get(id) ?? Promise.resolve()).then(run, run)
+    last.set(id, next)
+    return next
+  }
+
   async function summary(project: Meta) {
     const files = await knowledge(project.id)
     return { ...project, directory: dir(project.id), files }
@@ -143,14 +158,14 @@ export function createProjects(workspace: string) {
         if (req.method === "GET") return json(await summary(project))
         if (req.method === "PATCH") {
           const body = (await req.json().catch(() => ({}))) as Record<string, unknown>
-          const title = text(body.name, 100)?.trim()
-          if (title) project.name = title
-          const description = text(body.description, 500)
-          if (description !== undefined) project.description = description.trim()
-          const instructions = text(body.instructions, MAX_TEXT)
-          if (instructions !== undefined) project.instructions = instructions
-          await save(project)
-          return json(await summary(project))
+          return await change(id, (project) => {
+            const title = text(body.name, 100)?.trim()
+            if (title) project.name = title
+            const description = text(body.description, 500)
+            if (description !== undefined) project.description = description.trim()
+            const instructions = text(body.instructions, MAX_TEXT)
+            if (instructions !== undefined) project.instructions = instructions
+          })
         }
         if (req.method === "DELETE") {
           // Moved aside rather than erased, so a mistaken delete can be recovered from the workspace.
@@ -171,15 +186,13 @@ export function createProjects(workspace: string) {
           if (size > MAX_FILE) return fail(413, "file is larger than 25 MB")
           const data = new Uint8Array(await req.arrayBuffer())
           if (data.byteLength > MAX_FILE) return fail(413, "file is larger than 25 MB")
-          await mkdir(join(dir(id), "knowledge"), { recursive: true })
-          await writeFile(path, data)
-          await save(project)
-          return json(await summary(project))
+          return await change(id, async () => {
+            await mkdir(join(dir(id), "knowledge"), { recursive: true })
+            await writeFile(path, data)
+          })
         }
         if (req.method === "DELETE") {
-          await rm(path, { force: true })
-          await save(project)
-          return json(await summary(project))
+          return await change(id, () => rm(path, { force: true }))
         }
         return fail(405, "method not allowed")
       }

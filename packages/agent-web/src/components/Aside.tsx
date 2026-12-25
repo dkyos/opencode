@@ -9,7 +9,6 @@ const INSTRUCTIONS = [
   "The user is asking a quick side question about the conversation so far.",
   "Answer directly and concisely in Markdown from what you already know, in the user's language.",
   "Do not call any tools and do not take any actions.",
-  "You cannot check medicine data or health records here. When asked whether a medicine is safe, whether medicines may be taken together, or how much to take, reply with one sentence that asks the user to put the question in the main chat, where it can be checked, and add nothing about the medicine: no risks, no reassurance, no general knowledge.",
 ].join(" ")
 
 /** Questions beside the conversation: answered from it, and gone when the window closes. */
@@ -59,7 +58,7 @@ export function Aside({ sessionID, onClose }: { sessionID: string; onClose: () =
           </button>
         </header>
         <p className="modal-note">
-          지금까지의 대화만 보고 답하고, 닫으면 사라져요. 웹, 약 데이터, 건강기록은 확인하지 않으니 약 질문은 대화창에서 해 주세요.
+          지금까지의 대화만 보고 답하고, 닫으면 사라져요. 웹이나 파일은 확인하지 않아요.
         </p>
         <div className="aside-thread">
           {asked.map((item, i) => (

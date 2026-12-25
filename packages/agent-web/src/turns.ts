@@ -18,8 +18,10 @@ export type Sending = {
   sessionID?: string
   /** Sent from a page without a chat, which shows the new one from then on. */
   fresh: boolean
-  /** Waits for its turn instead of being read right away. */
+  /** Sent while the agent works: it waits above the composer until the agent reads it. */
   queued: boolean
+  /** Read after the current reply instead of at the agent's next step. */
+  later?: boolean
   /** An edit or retry: this message and everything after it give way to the new one. */
   replaces?: string
 }
@@ -64,34 +66,20 @@ export function blocksOf(messages: SessionMessageAssistant[]) {
   return blocks
 }
 
+/**
+ * Errors of one reply. A stop or restart cuts a step off, and when the reply went on after it that is no news; a retry
+ * the server gave up on, or a last step that failed, is.
+ */
+export const errorsOf = (messages: SessionMessageAssistant[]) =>
+  messages.flatMap((message, i) =>
+    message.error && !(message.error.type === "aborted" && i < messages.length - 1) ? [message.error.message] : [],
+  )
+
 export function duration(ms: number) {
   const seconds = Math.max(1, Math.round(ms / 1000))
   if (seconds < 60) return `${seconds}초`
   const rest = seconds % 60
   return `${Math.floor(seconds / 60)}분${rest ? ` ${rest}초` : ""}`
-}
-
-const PERSONAL = /pharm_(info|check)$/
-
-/**
- * Warnings the medicine tools worded for this reply (domains/pharm). They are shown whatever the model wrote.
- * `missing` means such a tool ran and its warnings are not in the result, e.g. because a script kept only part of it.
- */
-export function warningsOf(messages: SessionMessageAssistant[]) {
-  const results = messages.flatMap((message) =>
-    message.content.flatMap((part) => {
-      if (part.type !== "tool" || part.state.status !== "completed") return []
-      const inner = part.state.metadata?.toolCalls
-      const names = [part.name, ...(Array.isArray(inner) ? inner.map((call) => String(Object(call).tool)) : [])]
-      if (!names.some((name) => PERSONAL.test(name))) return []
-      const text = part.state.content.map((item) => (item.type === "text" ? item.text : "")).join("\n")
-      return [[...text.matchAll(/"must_say":\s*(\[(?:\s*"(?:[^"\\]|\\.)*"\s*,?)*\s*\])/g)].map((match) => match[1]!)]
-    }),
-  )
-  return {
-    lines: [...new Set(results.flat().flatMap((list) => JSON.parse(list) as string[]))],
-    missing: results.some((lists) => lists.length === 0),
-  }
 }
 
 export type Subagent = { session: SessionInfo; messages: SessionMessageInfo[]; permissions: PermissionRequest[] }

@@ -2,7 +2,7 @@ import { useState } from "react"
 import type { SessionInboxUser } from "@opencode/client"
 import { client, errorText } from "../api"
 
-/** Messages waiting for the agent: next in line, or read at its next step when steered. */
+/** Messages waiting for the agent: read at its next step, or after its reply when queued. */
 export function Queue({ items, sending, onChange }: { items: SessionInboxUser[]; sending?: string; onChange: () => void }) {
   const [error, setError] = useState<string>()
   const run = (action: Promise<unknown>) =>

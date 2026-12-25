@@ -7,7 +7,6 @@
 #   ./run.sh build        build the UI (dist/)
 #   ./run.sh typecheck    tsc --noEmit
 #   ./run.sh deploy       Cloud Build from local source → Cloud Run (needs deploy/config.env)
-#   ./run.sh data         upload the domain data (DOMAIN_DATA_DIR/*.sqlite) to the state bucket; used from the next start
 #   ./run.sh cli          build the CLI for this machine and install it as `agent` in ~/.local/bin
 #                         (own dirs ~/.config/agent, ~/.local/share/agent…, so it does not touch opencode)
 #
@@ -24,15 +23,12 @@ export OPENCODE_PASSWORD="${OPENCODE_PASSWORD:-dev}"
 cmd="${1:-dev}"
 case "${cmd}" in
   server)
-    # Domain packs (domains/) read their data from DOMAIN_DATA_DIR; pharm.sqlite comes from prepharm's ./run.sh kms.
     export DEFAULT_MODEL="${DEFAULT_MODEL:-google-vertex/gemini-3.5-flash-lite}"
-    export DOMAIN_DATA_DIR="${DOMAIN_DATA_DIR:-${ROOT}/../prepharm/be/data/kms}"
-    OPENCODE_CONFIG_CONTENT="${OPENCODE_CONFIG_CONTENT:-$(bun "${HERE}/server/domains.ts")}"
+    OPENCODE_CONFIG_CONTENT="${OPENCODE_CONFIG_CONTENT:-$(bun "${HERE}/server/loop.ts")}"
     export OPENCODE_CONFIG_CONTENT
     exec bun run --cwd "${ROOT}/packages/cli" src/index.ts serve --hostname 127.0.0.1 --port 4096
     ;;
   dev)
-    export DOMAIN_DATA_DIR="${DOMAIN_DATA_DIR:-${ROOT}/../prepharm/be/data/kms}"
     cd "${HERE}" && exec bun run dev
     ;;
   build)
@@ -46,14 +42,6 @@ case "${cmd}" in
     P="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
     cd "${ROOT}" && exec gcloud builds submit --config=packages/agent-web/deploy/cloudbuild.yaml \
       --substitutions="^;^_ADMIN_EMAILS=${ADMIN_EMAILS};_REGION=${REGION:-asia-northeast1}" --project="${P}" .
-    ;;
-  data)
-    P="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
-    DATA="${DOMAIN_DATA_DIR:-${ROOT}/../prepharm/be/data/kms}"
-    for pack in "${HERE}"/domains/*/; do
-      id="$(basename "${pack}")"
-      gcloud storage cp "${DATA}/${id}.sqlite" "gs://${STATE_BUCKET:-${P}-agent-state}/domains/${id}.sqlite" --project="${P}"
-    done
     ;;
   cli)
     case "$(uname -s)-$(uname -m)" in

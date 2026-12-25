@@ -6,19 +6,18 @@
  * - Re-verifies the IAP-signed JWT (x-goog-iap-jwt-assertion) and allows only ADMIN_EMAILS, so a
  *   misconfigured ingress or IAP policy cannot expose a shell-capable agent. AUTH_DISABLED=1 turns
  *   this off for local runs only.
- * - Owns the opencode server password: it is random per process and never reaches the browser.
+ * - Runs opencode as its managed service (`--service`): only that mode resumes the turns a stop or crash cut off. The
+ *   service keeps its random password in its own config, where the gateway reads it; it never reaches the browser.
  * - Serves the built web UI (STATIC_DIR) with an SPA fallback, and streams /api responses (SSE).
  */
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import * as State from "./state"
-import { domainConfig, domainIds } from "./domains"
-import { createDomains, DOMAINS, HEALTH } from "./domains-api"
+import { loopConfig } from "./loop"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
 import { OpenCode } from "@opencode/client"
 import { createRemoteJWKSet, jwtVerify } from "jose"
-import { randomBytes } from "node:crypto"
 import { existsSync, mkdtempSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, normalize, resolve, sep } from "node:path"
@@ -42,30 +41,29 @@ if (!AUTH_DISABLED && (!IAP_AUDIENCE || ADMIN_EMAILS.length === 0)) {
 if (AUTH_DISABLED) console.warn("AUTH_DISABLED=1: IAP verification is off (local use only)")
 
 // ── opencode server ─────────────────────────────────────────────────────────
-const password = process.env.OPENCODE_PASSWORD || randomBytes(32).toString("base64url")
+const password = await servicePassword()
 const upstream = `http://127.0.0.1:${OPENCODE_PORT}`
 const authorization = "Basic " + Buffer.from(`opencode:${password}`).toString("base64")
+// The service runs in the home directory, so requests that name no directory are pointed at the workspace here.
+const DIRECTORY = { "x-opencode-directory": encodeURIComponent(resolve(WORKSPACE)) }
 // DEFAULT_MODEL ("provider/model", e.g. google-vertex/gemini-3.8-flash) becomes the server's default model.
-// OPENCODE_CONFIG_CONTENT, when set, replaces the config built here, domain packs included.
+// OPENCODE_CONFIG_CONTENT, when set, replaces the config built here.
 const DEFAULT_MODEL = process.env.DEFAULT_MODEL ?? ""
 // MODELS: comma-separated "provider/model" allow list for the UI's model picker; empty shows every model.
 const MODELS = (process.env.MODELS ?? "")
   .split(",")
   .map((item) => item.trim())
   .filter(Boolean)
-// Domain packs (server/domains.ts). Their data comes from the state bucket unless DOMAIN_DATA_DIR already holds it.
-const DOMAINS_DIR = resolve(process.env.DOMAINS_DIR ?? join(import.meta.dir, "..", "domains"))
-const DOMAIN_DATA_DIR = resolve(process.env.DOMAIN_DATA_DIR ?? join(tmpdir(), "agent-domains"))
 
-const [taken] = await Promise.all([
-  State.taken(),
-  process.env.DOMAIN_DATA_DIR
-    ? undefined
-    : State.fetchDomains(
-        domainIds(DOMAINS_DIR).map((id) => `${id}.sqlite`),
-        DOMAIN_DATA_DIR,
-      ),
-])
+/** Creates the password on the first start. */
+async function servicePassword() {
+  const proc = Bun.spawn([OPENCODE_BIN, "service", "get", "password"], { stdout: "pipe", stderr: "inherit" })
+  const text = (await new Response(proc.stdout).text()).trim()
+  if ((await proc.exited) !== 0 || !text) throw new Error("could not read the opencode service password")
+  return text
+}
+
+const taken = await State.taken()
 const configContent =
   process.env.OPENCODE_CONFIG_CONTENT ??
   JSON.stringify({
@@ -73,7 +71,7 @@ const configContent =
     // Without a choice opencode asks for one in a form, which this UI does not show: the search then waits a minute
     // and is cancelled. "random" is what the form's "Allow" picks; the user switches search off per chat.
     websearch: { provider: "random" },
-    ...domainConfig(DOMAINS_DIR, DOMAIN_DATA_DIR, State.dataDir()),
+    ...loopConfig(process.env.PLUGIN_DIR ?? join(import.meta.dir, "..", "plugin")),
   })
 await writeGlobalInstructions()
 
@@ -115,11 +113,11 @@ async function writeGlobalInstructions() {
 let child: Bun.Subprocess | undefined
 let stopping = false
 function startServer(env: Record<string, string> = {}, cwd = WORKSPACE) {
-  const started = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
+  const started = Bun.spawn([OPENCODE_BIN, "serve", "--service", "--hostname", "127.0.0.1", "--port", String(OPENCODE_PORT)], {
     cwd,
     env: {
       ...process.env,
-      OPENCODE_PASSWORD: password,
+      OPENCODE_PASSWORD: undefined,
       OPENCODE_SERVER_PASSWORD: undefined,
       OPENCODE_CONFIG_CONTENT: configContent,
       ...env,
@@ -171,7 +169,7 @@ async function waitForUpstream() {
 async function waitForModels() {
   for (let i = 0; i < 60; i++) {
     try {
-      const res = await fetch(`${upstream}/api/model?types=chat`, { headers: { authorization } })
+      const res = await fetch(`${upstream}/api/model?types=chat`, { headers: { authorization, ...DIRECTORY } })
       if (res.ok) {
         const body = (await res.json()) as { data?: unknown[] }
         if (body.data?.length) return body.data.length
@@ -182,7 +180,7 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-let services: { projects: Handler; domains: Handler; search: Handler; push: ReturnType<typeof createPush> } | undefined
+let services: { projects: Handler; search: Handler; push: ReturnType<typeof createPush> } | undefined
 type Handler = (req: Request, url: URL) => Response | Promise<Response>
 
 /** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
@@ -196,7 +194,6 @@ async function serve() {
   })
   services = {
     projects: createProjects(WORKSPACE),
-    domains: createDomains({ root: DOMAINS_DIR, data: DOMAIN_DATA_DIR, state: State.dataDir() }),
     search: createSearch(State.dataDir()),
     push,
   }
@@ -229,7 +226,7 @@ const fail = (err: unknown) => {
 function takeOver() {
   starting ??= (async () => {
     await stopServer()
-    await State.takeOver().catch((err) => console.error(String(err)))
+    await State.takeOver()
     await serve()
     standby = false
   })().catch(fail)
@@ -277,6 +274,7 @@ async function proxy(req: Request, url: URL): Promise<Response> {
   headers.delete("cookie") // IAP session cookies stay at the edge
   headers.delete("x-goog-iap-jwt-assertion")
   headers.set("authorization", authorization)
+  for (const [name, value] of Object.entries(DIRECTORY)) if (!headers.has(name)) headers.set(name, value)
   // Same-origin from opencode's point of view, so its cross-site guard does not apply.
   headers.delete("origin")
   headers.delete("referer")
@@ -324,7 +322,8 @@ function staticFile(pathname: string): Response {
 // ── server ──────────────────────────────────────────────────────────────────
 Bun.serve({
   port: PORT,
-  hostname: "0.0.0.0",
+  // Without the IAP check nobody else on the network may reach an agent that runs commands.
+  hostname: AUTH_DISABLED ? "127.0.0.1" : "0.0.0.0",
   idleTimeout: 0, // SSE streams stay open; Cloud Run's request timeout is the bound
   async fetch(req) {
     const url = new URL(req.url)
@@ -333,16 +332,12 @@ Bun.serve({
     if (standby && !stopping) await takeOver()
     const p = url.pathname
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
-    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null })
+    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, workspace: resolve(WORKSPACE), saving: State.saving() })
     if (p.startsWith("/agent-api/") && (!ready || !services))
       return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
     if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.projects(req, url)
-    }
-    if ([DOMAINS, HEALTH].some((prefix) => p === prefix || p.startsWith(`${prefix}/`))) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
-      return services!.domains(req, url)
     }
     if (p === SEARCH) return services!.search(req, url)
     if (p === PUSH || p.startsWith(`${PUSH}/`)) {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
-import { blocksOf, duration, groupTurns, warningsOf, withSending, type Sending } from "../src/turns"
+import { blocksOf, duration, groupTurns, withSending, type Sending } from "../src/turns"
 
 const user = (id: string) => ({ id, type: "user", text: "질문", time: { created: 0 } }) as SessionMessageInfo
 const reply = (id: string, created: number, content: object[], time = {}) =>
@@ -8,7 +8,7 @@ const reply = (id: string, created: number, content: object[], time = {}) =>
 const tool = (id: string, completed: number) => ({
   type: "tool",
   id,
-  name: "pharm_search",
+  name: "websearch",
   state: { status: "completed", input: {}, content: [] },
   time: { created: 0, completed },
 })
@@ -40,28 +40,6 @@ test.each([
   [60_000, "1분"],
   [95_000, "1분 35초"],
 ])("duration of %d ms", (ms, text) => expect(duration(ms)).toBe(text))
-
-test("takes the medicine warnings out of tool results, also when a script made the calls", () => {
-  const call = (name: string, text: string, metadata = {}) => ({
-    type: "tool",
-    id: name,
-    name,
-    state: { status: "completed", input: {}, content: [{ type: "text", text }], metadata },
-    time: { created: 0 },
-  })
-  const result = JSON.stringify({ must_say: ['⚠️ 가 + 나: "상의" [약사]'], pairs: [] })
-  const nested = JSON.stringify({ info: { must_say: ['⚠️ 가 + 나: "상의" [약사]', "ℹ️ 다"] } })
-  const viaScript = { toolCalls: [{ tool: "pharm_check" }] }
-  expect(warningsOf([reply("a", 0, [call("pharm_check", result), call("execute", nested, viaScript)])])).toEqual({
-    lines: ['⚠️ 가 + 나: "상의" [약사]', "ℹ️ 다"],
-    missing: false,
-  })
-  expect(warningsOf([reply("a", 0, [call("execute", '"요약"', viaScript)])]).missing).toBe(true)
-  expect(warningsOf([reply("a", 0, [call("pharm_search", "{}"), call("pharm_check", '{"must_say":[]}')])])).toEqual({
-    lines: [],
-    missing: false,
-  })
-})
 
 test("shows a message on its way once, in place of what an edit replaces", () => {
   const list = [

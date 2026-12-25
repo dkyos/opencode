@@ -1,8 +1,9 @@
-import { Fragment, useState } from "react"
+import { useState } from "react"
 import type {
   SessionMessageAssistant,
   SessionMessageAssistantTool,
   SessionMessageInfo,
+  SessionMessageSynthetic,
   SessionMessageUser,
 } from "@opencode/client"
 import { Markdown } from "./Markdown"
@@ -10,7 +11,7 @@ import { basename, languageOf, useOpenArtifact } from "../artifacts"
 import { sourcesOf } from "../sources"
 import { splitQuote } from "../quote"
 import { share } from "../share"
-import { blocksOf, delegated, duration, warningsOf, type Block, type Subagent } from "../turns"
+import { blocksOf, delegated, duration, errorsOf, type Block, type Subagent } from "../turns"
 import { AnsweredQuestion } from "./Question"
 import { SourcesChip } from "./Sources"
 import { SubagentCards } from "./Subagents"
@@ -35,8 +36,13 @@ export function MessageView({ message, actions }: { message: SessionMessageInfo;
   if (message.type === "user") return <UserMessage message={message} actions={actions} />
   if (message.type === "shell") return <Notice text={`$ ${(message as { command?: string }).command ?? "shell"}`} />
   if (message.type === "compaction") return <Notice text={COMPACTION[message.status]} />
+  if (isGoalStart(message)) return <Notice text={`목표: ${message.description.replace(/^Goal: /, "")}`} />
   return null
 }
+
+/** The user set a goal. Its later rounds are messages too, but without a description. */
+export const isGoalStart = (message: SessionMessageInfo): message is SessionMessageSynthetic & { description: string } =>
+  message.type === "synthetic" && message.metadata?.source === "goal" && Boolean(message.description)
 
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false)
@@ -187,8 +193,6 @@ function UserMessage({ message, actions }: { message: SessionMessageUser; action
   )
 }
 
-const MISSING = "ℹ️ 건강기록과 비교한 결과를 표시하지 못했어요. 복용 전에 약사에게 확인하세요."
-
 /** One reply: the work as a single line that opens, then the text, then one row of actions. */
 export function TurnView({
   messages,
@@ -208,33 +212,19 @@ export function TurnView({
   const text = blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n\n").trim()
   const newest = messages[messages.length - 1]!
   const tail = blocks[blocks.length - 1]
-  const errors = messages.flatMap((message) => (message.error ? [message.error.message] : []))
-  const everyone = [...messages, ...delegated(messages, agents)]
-  // Whoever checked the medicine: a subagent's summary can leave its warnings out as well.
-  const warnings = warningsOf(everyone)
-  const sources = live ? [] : sourcesOf(everyone, text)
-  const said = [...warnings.lines, ...(warnings.missing ? [MISSING] : [])]
+  const errors = errorsOf(messages)
+  const sources = live ? [] : sourcesOf([...messages, ...delegated(messages, agents)], text)
   // Between calls the newest block is a finished text while the agent goes on.
   const between = tail?.kind === "text" && newest.finish === "tool-calls"
   return (
     <div className="row assistant">
-      {blocks.map((block, i) => (
-        <Fragment key={block.key}>
-          {block.kind === "text" ? (
-            <Markdown text={block.text} streaming={live && block === tail && !newest.time.completed} />
-          ) : (
-            <Work block={block} live={live && block === tail} agents={agents} />
-          )}
-          {i === 0 && said.length ? (
-            <div className="must-say" role="note" aria-label="꼭 확인하세요">
-              <strong>꼭 확인하세요</strong>
-              {said.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </div>
-          ) : null}
-        </Fragment>
-      ))}
+      {blocks.map((block) =>
+        block.kind === "text" ? (
+          <Markdown key={block.key} text={block.text} streaming={live && block === tail && !newest.time.completed} />
+        ) : (
+          <Work key={block.key} block={block} live={live && block === tail} agents={agents} />
+        ),
+      )}
       {live && (!tail || between) ? <Thinking /> : null}
       {errors.map((error, i) => (
         <div key={i} className="error-box">
@@ -244,8 +234,8 @@ export function TurnView({
       {sources.length && text ? <SourcesChip sources={sources} /> : null}
       {!live && (text || errors.length) ? (
         <div className="actions">
-          {text ? <CopyButton text={[...said, text].join("\n\n")} /> : null}
-          {text ? <ShareButton text={[...said, text].join("\n\n")} /> : null}
+          {text ? <CopyButton text={text} /> : null}
+          {text ? <ShareButton text={text} /> : null}
           {last && actions ? (
             <button
               className="action"
@@ -373,13 +363,6 @@ const TOOL_LABELS: Record<string, string> = {
   execute: "스크립트 실행",
   todowrite: "할 일 정리",
   skill: "지침 확인",
-  pharm_search: "약 검색",
-  pharm_info: "약 정보 확인",
-  pharm_check: "함께 먹는 약 확인",
-  pharm_health_get: "건강기록 확인",
-  pharm_health_save: "건강기록 저장",
-  pharm_health_person: "건강기록 저장",
-  pharm_health_delete: "건강기록 삭제",
 }
 
 export const toolLabel = (name: string) => TOOL_LABELS[name] ?? `${name.replace(/_/g, " ")} 실행`

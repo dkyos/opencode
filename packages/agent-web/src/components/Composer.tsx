@@ -19,7 +19,8 @@ type Props = {
   models: ModelInfo[]
   model?: ModelRef
   onModel: (model: ModelRef) => void
-  onSend: (text: string, files: Attachment[]) => Promise<void> | void
+  /** `later`: read after the reply being written instead of at its next step. */
+  onSend: (text: string, files: Attachment[], later?: boolean) => Promise<void> | void
   /** A message that could not be sent, put back unless something new was written. */
   unsent?: Unsent
   onStop: () => void
@@ -90,7 +91,7 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
     setFiles((prev) => [...prev, ...read])
   }
 
-  async function submit() {
+  async function submit(later = false) {
     const value = text.trim()
     if ((!value && files.length === 0) || disabled) return
     const sending = files
@@ -98,7 +99,7 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
     setFiles([])
     setNotice(undefined)
     onQuoteDone?.()
-    await onSend(quote ? withQuote(quote, value) : value, sending)
+    await onSend(quote ? withQuote(quote, value) : value, sending, later)
   }
 
   const key = model ? `${model.providerID}/${model.id}` : ""
@@ -156,7 +157,7 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
         ref={area}
         rows={1}
         value={text}
-        placeholder={busy ? "이어서 물어볼 내용을 미리 보낼 수 있어요" : (placeholder ?? "무엇이든 맡겨 보세요")}
+        placeholder={busy ? "보내면 지금 하는 작업에 바로 반영돼요" : (placeholder ?? "무엇이든 맡겨 보세요")}
         enterKeyHint={touch ? "enter" : "send"}
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => {
@@ -230,8 +231,13 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
             </svg>
           </button>
         ) : null}
+        {busy && canSend ? (
+          <button className="btn ghost later" onClick={() => void submit(true)} title="지금 답변이 끝난 뒤에 읽어요">
+            끝난 뒤
+          </button>
+        ) : null}
         {!busy || canSend ? (
-          <button className="send" onClick={() => void submit()} disabled={!canSend} title={busy ? "답변이 끝나면 보내기" : "보내기"} aria-label="보내기">
+          <button className="send" onClick={() => void submit()} disabled={!canSend} title={busy ? "지금 작업에 반영하기" : "보내기"} aria-label="보내기">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
               <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
             </svg>

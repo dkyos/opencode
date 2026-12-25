@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { SessionInfo } from "@opencode/client"
-import { searchChats, type Found } from "../domains"
+import { searchChats, type Found } from "../search"
 
 type Props = {
   open: boolean

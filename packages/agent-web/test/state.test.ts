@@ -2,15 +2,21 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { onlyChanged } from "../server/state"
 
 // A bucket with generations, and instances as processes of their own: server/state.ts keeps one instance's state.
 const objects = new Map<string, { body: ArrayBuffer; generation: number }>()
 let generation = 1000
 let uploadDelay = 0
+/** Requests answered with 503, by "METHOD object". */
+const broken = new Map<string, number>()
 const bucket = Bun.serve({
   port: 0,
   async fetch(req) {
     const url = new URL(req.url)
+    const target = `${req.method} ${url.searchParams.get("name") ?? decodeURIComponent(url.pathname.split("/o/")[1] ?? "")}`
+    const left = broken.get(target) ?? 0
+    if (left) return broken.set(target, left - 1), new Response("", { status: 503 })
     if (url.pathname.startsWith("/upload/")) {
       const name = url.searchParams.get("name")!
       const body = await req.arrayBuffer()
@@ -116,4 +122,37 @@ test("an owner that does not answer is replaced, and can no longer overwrite", a
   await lost
   expect(objects.get("crash/state.tar.gz")!.generation).toBe(kept)
   expect(objects.has("crash/owner.json")).toBe(true)
+})
+
+test("a bucket that fails for a moment costs neither the saved state nor the last snapshot", async () => {
+  await instance("one", "flaky", `${start} await Bun.write(file, "kept"); await State.finish("test")`)
+  broken.set("GET flaky/state.tar.gz", 2).set("POST flaky/state.tar.gz", 1)
+  const two = await instance(
+    "two",
+    "flaky",
+    `await Bun.write(file, ""); await State.restore(process.env.WORK, [10, 10]); await State.claim()
+     console.log(await read(), State.saving()); await Bun.write(file, "last"); await State.finish("test")`,
+  )
+  expect(two).toContain("kept true")
+  expect(await instance("three", "flaky", `await Bun.write(file, ""); ${start} console.log(await read())`)).toContain("last")
+  broken.set("GET flaky/state.tar.gz", 9)
+  expect(await instance("four", "flaky", `await State.restore(process.env.WORK, [10]); console.log(State.saving())`)).toContain("false")
+})
+
+test("a failed look at the owner is no handover", async () => {
+  objects.set("wait/owner.json", { body: new TextEncoder().encode('{"id":"other"}').buffer, generation: 1 })
+  broken.set("GET wait/owner.json", 2)
+  const waited = await instance(
+    "next",
+    "wait",
+    `const from = Date.now(); await State.takeOver({ answer: 1500, leave: 1500 }); console.log(Date.now() - from > 1400)`,
+  )
+  expect(waited).toContain("true")
+})
+
+test("files written while they are packed do not spoil the archive, other errors do", () => {
+  expect(onlyChanged(1, "tar: workspace/log: file changed as we read it\n")).toBe(true)
+  expect(onlyChanged(1, "tar: a: file changed as we read it\ntar: b: Cannot open: Permission denied")).toBe(false)
+  expect(onlyChanged(1, "")).toBe(false)
+  expect(onlyChanged(2, "tar: a: file changed as we read it")).toBe(false)
 })

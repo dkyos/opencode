@@ -10,6 +10,7 @@ import type {
   SessionMessageInfo,
 } from "@opencode/client"
 import { client, errorText, onEvent, onReconnect, sessionOf, type Event } from "./api"
+import { following, PAGE, withNewest } from "./paging"
 import { isBusy } from "./subagents"
 
 /** Calls `fn` at most once per `ms`, always with the latest arguments, trailing edge included. */
@@ -78,6 +79,8 @@ export type Conversation = {
   /** The session these messages belong to, once they are loaded. */
   loaded?: string
   messages: SessionMessageInfo[]
+  /** Where the messages before these are, when there are any. */
+  older?: string
   busy: boolean
   permissions: PermissionRequest[]
   /** Questions the agent waits for. */
@@ -122,7 +125,7 @@ export function useConversation(sessionID: string | undefined) {
     try {
       const [messages, permissions, forms, inbox, session] = await Promise.all([
         // The API caps a page at 200: take the newest page and show it oldest first.
-        client.message.list({ sessionID: id, limit: 200, order: "desc" }),
+        client.message.list({ sessionID: id, limit: PAGE, order: "desc" }),
         client.permission.list({ sessionID: id }).catch(() => [] as PermissionRequest[]),
         formsOf(id, directory.current?.id === id ? directory.current.path : undefined).catch(() => [] as FormInfo[]),
         client.session.inbox.list({ sessionID: id }).catch(() => []),
@@ -133,7 +136,7 @@ export function useConversation(sessionID: string | undefined) {
       applied.current = order
       // Overtaken by an event: the messages are still news, the rest is asked for again.
       if (before !== changed.current) {
-        setState((prev) => ({ ...prev, loaded: id, messages: [...messages.data].reverse() }))
+        setState((prev) => ({ ...prev, loaded: id, ...withNewest(prev, messages) }))
         return retry.current()
       }
       const busy = isBusy(session)
@@ -141,7 +144,7 @@ export function useConversation(sessionID: string | undefined) {
       resyncing.current = false
       setState((prev) => ({
         loaded: id,
-        messages: [...messages.data].reverse(),
+        ...withNewest(prev, messages),
         permissions: [...permissions],
         forms,
         queued: inbox.flatMap((item) => (item.type === "user" ? [item] : [])),
@@ -217,7 +220,24 @@ export function useConversation(sessionID: string | undefined) {
     resyncing.current = false
     setState((p) => ({ ...p, busy }))
   }, [])
-  return { ...state, reload: load, setBusy }
+  /** Adds the page of messages before the ones shown. */
+  const loadOlder = useCallback(async () => {
+    const id = current.current
+    const cursor = latest.current.older
+    if (!id || !cursor) return
+    try {
+      const page = await client.message.list({ sessionID: id, limit: PAGE, cursor })
+      // Asked for twice, or a reload began the list anew.
+      setState((prev) =>
+        current.current !== id || prev.older !== cursor
+          ? prev
+          : { ...prev, messages: [...page.data.toReversed(), ...prev.messages], older: following(page) },
+      )
+    } catch (err) {
+      if (current.current === id) setState((prev) => ({ ...prev, error: errorText(err) }))
+    }
+  }, [])
+  return { ...state, reload: load, loadOlder, setBusy }
 }
 
 /** Questions of a session, and those connected MCP servers ask: the server cannot tell which chat these belong to. */
@@ -253,10 +273,19 @@ function appendDelta(
   return next
 }
 
-type SiteConfig = { defaultModel?: string | null; models?: string[] | null }
+type SiteConfig = { defaultModel?: string | null; models?: string[] | null; workspace?: string; saving?: boolean }
+
+/** The gateway's settings; none under the Vite dev server, which answers with the page. */
+export async function siteConfig(): Promise<SiteConfig> {
+  const res = await fetch("/agent.json")
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.headers.get("content-type")?.includes("json") ? res.json() : {}
+}
 
 export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([])
+  /** The server could not read the saved state, so it saves nothing either (server/state.ts). */
+  const [unsaved, setUnsaved] = useState(false)
   const [fallback, setFallback] = useState<ModelRef>()
   useEffect(() => {
     let stopped = false
@@ -266,11 +295,9 @@ export function useModels() {
         const [list, def, site] = await Promise.all([
           client.model.list({ types: ["chat"] }),
           client.model.default().catch(() => ({ data: null })),
-          // The gateway's DEFAULT_MODEL ("provider/model"); absent under the Vite dev server.
-          fetch("/agent.json")
-            .then((r): Promise<SiteConfig> => (r.ok ? r.json() : Promise.resolve({})))
-            .catch((): SiteConfig => ({})),
+          siteConfig(),
         ])
+        setUnsaved(site.saving === false)
         // The gateway's MODELS allow list hides models this deployment cannot call.
         const allowed = site.models ? new Set(site.models) : undefined
         const usable = allowed ? list.data.filter((m) => allowed.has(`${m.providerID}/${m.id}`)) : list.data
@@ -302,5 +329,5 @@ export function useModels() {
       stopped = true
     }
   }, [])
-  return { models, fallback }
+  return { models, fallback, unsaved }
 }
