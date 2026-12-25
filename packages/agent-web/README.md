@@ -111,6 +111,12 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve
 
 Auto picks among models of one provider, so it does not mix local and cloud models.
 
+## Managing conversations
+
+Settings → 대화 lists every conversation to open, archive or delete, many at once; 전체 선택 takes all that match the search.
+Archived ones leave the sidebar and search until they are restored. Deleting also removes subagent sessions, but not files
+in the workspace, and older versions of the saved state in the bucket still hold what was deleted since.
+
 ## Connectors
 
 Settings → 커넥터 adds remote MCP servers for every project (`server/connectors.ts`, `plugin/connectors.ts`). They are kept in

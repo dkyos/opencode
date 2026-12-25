@@ -555,7 +555,23 @@ export function App() {
       />
       {asideOpen && sessionID ? <Aside sessionID={sessionID} onClose={() => setAsideOpen(false)} /> : null}
       {sessionID ? <QuoteButton key={sessionID} within={scroller} onQuote={setQuote} /> : null}
-      {settingsOpen ? <Settings initialTab={signedIn ? "connectors" : "general"} prefs={prefs} onChange={setPrefs} onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? (
+        <Settings
+          initialTab={signedIn ? "connectors" : "general"}
+          prefs={prefs}
+          onChange={setPrefs}
+          onClose={() => setSettingsOpen(false)}
+          onOpenChat={(id) => {
+            setSettingsOpen(false)
+            if (mobile) setSidebar(false)
+            go(id)
+          }}
+          onChatsChanged={(gone) => {
+            if (sessionID && gone.includes(sessionID)) go(undefined)
+            void reloadSessions()
+          }}
+        />
+      ) : null}
       {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
         <header className="topbar">

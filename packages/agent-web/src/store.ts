@@ -28,8 +28,9 @@ function useThrottled(fn: () => void, ms: number) {
   }, [ms])
 }
 
-export function useSessions() {
+export function useSessions(archived = false) {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string>()
 
   const load = useCallback(async () => {
@@ -38,18 +39,19 @@ export function useSessions() {
       // Subagents' sessions are left out by the server: filtered here, they would use up the page.
       for (let cursor: string | undefined; found.length < 1000; ) {
         const page = await client.session.list(
-          cursor ? { cursor, limit: 100 } : { parentID: null, archived: false, limit: 100, order: "desc" },
+          cursor ? { cursor, limit: 100 } : { parentID: null, archived, limit: 100, order: "desc" },
         )
         found.push(...page.data)
         cursor = page.cursor.next ?? undefined
         if (!cursor || page.data.length < 100) break
       }
       setSessions(found)
+      setLoaded(true)
       setError(undefined)
     } catch (err) {
       setError(errorText(err))
     }
-  }, [])
+  }, [archived])
   const reload = useThrottled(load, 300)
 
   useEffect(() => {
@@ -60,6 +62,8 @@ export function useSessions() {
         event.type === "session.forked" ||
         event.type === "session.renamed" ||
         event.type === "session.deleted" ||
+        event.type === "session.archived" ||
+        event.type === "session.unarchived" ||
         event.type === "session.execution.succeeded" ||
         event.type === "session.execution.failed"
       )
@@ -72,7 +76,7 @@ export function useSessions() {
     }
   }, [load, reload])
 
-  return { sessions, error, reload: load }
+  return { sessions, loaded, error, reload: load }
 }
 
 export type Conversation = {
