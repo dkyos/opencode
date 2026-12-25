@@ -15,13 +15,14 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "dark", label: "다크" },
 ]
 
-const TABS = { general: "일반", chats: "대화", connectors: "커넥터" }
+const TABS = { general: "일반", chats: "대화", prices: "가격", connectors: "커넥터" }
 type Tab = keyof typeof TABS
 
-export function Settings({ prefs, onChange, onClose, onOpenChat, onChatsChanged, initialTab = "general" }: {
+export function Settings({ prefs, onChange, onClose, prices, onOpenChat, onChatsChanged, initialTab = "general" }: {
   prefs: Prefs
   onChange: (prefs: Prefs) => void
   onClose: () => void
+  prices: React.ReactNode
   onOpenChat: (id: string) => void
   onChatsChanged: (gone: string[]) => void
   initialTab?: Tab
@@ -92,6 +93,7 @@ export function Settings({ prefs, onChange, onClose, onOpenChat, onChatsChanged,
           </div>
         ) : null}
         {tab === "chats" ? <ChatSettings onOpen={onOpenChat} onChanged={onChatsChanged} /> : null}
+        {tab === "prices" ? prices : null}
         {tab === "connectors" ? <ConnectorSettings /> : null}
       </div>
     </div>

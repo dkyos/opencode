@@ -277,7 +277,7 @@ function appendDelta(
   return next
 }
 
-type SiteConfig = { defaultModel?: string | null; models?: string[] | null; workspace?: string; saving?: boolean }
+type SiteConfig = { defaultModel?: string | null; models?: string[] | null; auto?: string[]; workspace?: string; saving?: boolean }
 
 /** The gateway's settings; none under the Vite dev server, which answers with the page. */
 export async function siteConfig(): Promise<SiteConfig> {
@@ -291,6 +291,9 @@ export function useModels() {
   /** The server could not read the saved state, so it saves nothing either (server/state.ts). */
   const [unsaved, setUnsaved] = useState(false)
   const [fallback, setFallback] = useState<ModelRef>()
+  /** The models Auto picks from: "provider/model". */
+  const [picks, setPicks] = useState<string[]>([])
+  const reload = useRef(() => Promise.resolve(false))
   useEffect(() => {
     let stopped = false
     let attempt = 0
@@ -305,8 +308,9 @@ export function useModels() {
           siteConfig(),
         ])
         // A later load has asked since, and knows more.
-        if (stopped || order !== started) return
+        if (stopped || order !== started) return true
         setUnsaved(site.saving === false)
+        setPicks(site.auto ?? [])
         // The gateway's MODELS allow list hides models this deployment cannot call.
         const allowed = site.models ? new Set(site.models) : undefined
         const usable = allowed ? list.data.filter((m) => allowed.has(`${m.providerID}/${m.id}`)) : list.data
@@ -325,8 +329,10 @@ export function useModels() {
         // Right after a cold start the catalog fills in steps, Auto last. model.updated tells of each, unless it came
         // before the event stream was open: ask again shortly.
         if (list.data.length === 0 || (wanted && !configured)) retry()
+        return true
       } catch {
         if (order === started) retry()
+        return false
       }
     }
     const retry = () => {
@@ -340,6 +346,7 @@ export function useModels() {
       clearTimeout(timer)
       timer = setTimeout(() => void load(), 200)
     }
+    reload.current = load
     void load()
     const offEvent = onEvent((event) => {
       if (event.type === "model.updated") refresh()
@@ -352,5 +359,5 @@ export function useModels() {
       offReconnect()
     }
   }, [])
-  return { models, fallback, unsaved }
+  return { models, fallback, unsaved, picks, reload: () => reload.current() }
 }

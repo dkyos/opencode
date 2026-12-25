@@ -117,6 +117,13 @@ Settings → 대화 lists every conversation to open, archive or delete, many at
 Archived ones leave the sidebar and search until they are restored. Deleting also removes subagent sessions, but not files
 in the workspace, and older versions of the saved state in the bucket still hold what was deleted since.
 
+## Prices
+
+Settings → 가격 shows what each offered model costs in won, on one scale, with an example call to compare them by. Dollar
+prices are the ones opencode counts costs with; it reads its catalog (models.opencode.ai) again every 5 minutes. The
+exchange rate is the European Central Bank's daily one, from frankfurter.dev (`server/rate.ts`). 가격 최신화 asks for the
+rate at once and reads opencode's prices again.
+
 ## Connectors
 
 Settings → 커넥터 adds remote MCP servers for every project (`server/connectors.ts`, `plugin/connectors.ts`). They are kept in

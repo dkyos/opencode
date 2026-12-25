@@ -13,24 +13,30 @@ export const AUTO_MODELS = "google-vertex/gemini-3.5-flash-lite,gemini-4-hydroge
 
 export function loopConfig(plugin: string, env: Record<string, string | undefined> = process.env) {
   const steps = positive(env.AGENT_STEPS, 30)
+  const auto = autoModels(env)
+  const agents = ["build", "general", "explore"]
+  return {
+    ...(steps ? { agents: Object.fromEntries(agents.map((id) => [id, { steps: Math.ceil(steps) }])) } : {}),
+    ...(auto ? { providers: { [auto.provider]: { models: { auto: { modelID: auto.models[0], name: "Auto" } } } } } : {}),
+    plugins: [
+      {
+        package: resolve(plugin),
+        options: { budget: positive(env.AGENT_BUDGET_USD, 1), ...(auto ? { auto } : {}) },
+      },
+    ],
+  }
+}
+
+/** The provider and the models Auto picks from, unless it is left out. */
+export function autoModels(env: Record<string, string | undefined> = process.env) {
   const auto = env.AUTO_MODELS ?? AUTO_MODELS
+  if (!auto) return undefined
   const slash = auto.indexOf("/")
-  const provider = auto.slice(0, slash)
   const models = auto
     .slice(slash + 1)
     .split(",")
     .map((id) => id.trim())
-  const agents = ["build", "general", "explore"]
-  return {
-    ...(steps ? { agents: Object.fromEntries(agents.map((id) => [id, { steps: Math.ceil(steps) }])) } : {}),
-    ...(auto ? { providers: { [provider]: { models: { auto: { modelID: models[0], name: "Auto" } } } } } : {}),
-    plugins: [
-      {
-        package: resolve(plugin),
-        options: { budget: positive(env.AGENT_BUDGET_USD, 1), ...(auto ? { auto: { provider, models } } : {}) },
-      },
-    ],
-  }
+  return { provider: auto.slice(0, slash), models }
 }
 
 /** A setting that is no number must not silently remove a limit. */

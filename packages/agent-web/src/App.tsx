@@ -12,6 +12,7 @@ import { useProjects } from "./projects"
 import { groupTurns, withSending, type Sending, type Entry } from "./turns"
 import { loadSettings } from "./settings"
 import { goToPlace, placeOf, readPlace, savePlace } from "./reading"
+import { PriceSettings } from "./components/Prices"
 import { siteConfig, useConversation, useModels, useSessions } from "./store"
 import { useSubagents } from "./subagents"
 import { AutoContext, nameOf, useAutoSteps } from "./auto"
@@ -83,7 +84,7 @@ export function App() {
   const conversation = useConversation(sessionID)
   const subagents = useSubagents(sessionID)
   const autoSteps = useAutoSteps(sessionID)
-  const { models, fallback, unsaved } = useModels()
+  const { models, fallback, unsaved, picks, reload: reloadModels } = useModels()
   const auto = useMemo(() => ({ steps: autoSteps, name: nameOf(models) }), [autoSteps, models])
   const [model, setModel] = useState<ModelRef>()
   const [error, setError] = useState<string>()
@@ -561,6 +562,7 @@ export function App() {
           prefs={prefs}
           onChange={setPrefs}
           onClose={() => setSettingsOpen(false)}
+          prices={<PriceSettings models={models} auto={picks} onReload={reloadModels} />}
           onOpenChat={(id) => {
             setSettingsOpen(false)
             if (mobile) setSidebar(false)

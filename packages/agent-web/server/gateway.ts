@@ -12,7 +12,8 @@
  */
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import * as State from "./state"
-import { loopConfig } from "./loop"
+import { autoModels, loopConfig } from "./loop"
+import { RATE, createRate } from "./rate"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { AUTO_STEPS, createAutoSteps } from "./auto"
 import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./connectors"
@@ -56,6 +57,10 @@ const MODELS = (process.env.MODELS ?? "")
   .split(",")
   .map((item) => item.trim())
   .filter(Boolean)
+
+const auto = autoModels()
+const AUTO = auto ? auto.models.map((id) => `${auto.provider}/${id}`) : []
+const rate = createRate()
 
 /** Creates the password on the first start. */
 async function servicePassword() {
@@ -339,7 +344,7 @@ Bun.serve({
     if (standby && !stopping) await takeOver()
     const p = url.pathname
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
-    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, workspace: resolve(WORKSPACE), saving: State.saving() })
+    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, auto: AUTO, workspace: resolve(WORKSPACE), saving: State.saving() })
     if (p.startsWith("/agent-api/") && (!ready || !services))
       return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
     if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {
@@ -349,6 +354,10 @@ Bun.serve({
     if (p === CONNECTORS || p.startsWith(`${CONNECTORS}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.connectors(req, url)
+    }
+    if (p === RATE) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return rate(req)
     }
     if (p === AUTO_STEPS) return services!.auto(req, url)
     if (p === SEARCH) return services!.search(req, url)
