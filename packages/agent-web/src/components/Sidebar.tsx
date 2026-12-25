@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import type { SessionInfo } from "@opencode/client"
+import { searchChats, type Found } from "../domains"
 
 type Props = {
   open: boolean
   mobile: boolean
   sessions: SessionInfo[]
   current?: string
-  onSelect: (id: string) => void
+  /** `messageID` is the message a search found. */
+  onSelect: (id: string, messageID?: string) => void
   onNew: () => void
   onToggle: () => void
   onDelete: (id: string) => void
@@ -131,6 +133,25 @@ function Item({
 export function Sidebar(props: Props) {
   const { open, mobile, sessions, current, onSelect, onNew, onToggle } = props
   const [query, setQuery] = useState("")
+  const [found, setFound] = useState<{ query: string; list: Found[]; failed?: boolean }>()
+  const wanted = query.trim()
+  const searching = wanted.length > 1
+  useEffect(() => {
+    if (!searching) return setFound(undefined)
+    let stale = false
+    const timer = setTimeout(
+      () =>
+        void searchChats(wanted).then(
+          (list) => stale || setFound({ query: wanted, list }),
+          () => stale || setFound({ query: wanted, list: [], failed: true }),
+        ),
+      250,
+    )
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [wanted, searching])
   const needle = query.trim().toLowerCase()
   const shown = needle ? sessions.filter((s) => (s.title || "새 대화").toLowerCase().includes(needle)) : sessions
   const groups: Array<[string, SessionInfo[]]> = []
@@ -172,7 +193,27 @@ export function Sidebar(props: Props) {
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="대화 검색" aria-label="대화 검색" />
           </div>
           <nav className="history">
-            {groups.map(([label, items]) => (
+            {found && searching ? (
+              <div className="found-list" aria-label="검색 결과">
+                {found.list.map((item) => (
+                  <button key={item.sessionID} className="found" onClick={() => onSelect(item.sessionID, item.messageID)}>
+                    <span className="found-title">{item.title || "새 대화"}</span>
+                    {item.messageID ? (
+                      <small>
+                        {item.before}
+                        <mark>{item.match}</mark>
+                        {item.after}
+                      </small>
+                    ) : null}
+                  </button>
+                ))}
+                {found.failed ? <div className="history-empty">검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.</div> : null}
+                {!found.failed && found.query === wanted && found.list.length === 0 ? (
+                  <div className="history-empty">검색 결과가 없습니다</div>
+                ) : null}
+              </div>
+            ) : null}
+            {(found && searching ? [] : groups).map(([label, items]) => (
               <div key={label} className="history-group">
                 <div className="history-label">{label}</div>
                 {items.map((session) => (
@@ -189,7 +230,7 @@ export function Sidebar(props: Props) {
               </div>
             ))}
             {sessions.length === 0 ? <div className="history-empty">아직 대화가 없습니다</div> : null}
-            {sessions.length > 0 && shown.length === 0 ? <div className="history-empty">검색 결과가 없습니다</div> : null}
+            {sessions.length > 0 && shown.length === 0 && !searching ? <div className="history-empty">검색 결과가 없습니다</div> : null}
           </nav>
         </>
       ) : null}

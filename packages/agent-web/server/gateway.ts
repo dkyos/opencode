@@ -14,6 +14,7 @@ import * as State from "./state"
 import { domainConfig, domainIds } from "./domains"
 import { createDomains, DOMAINS, HEALTH } from "./domains-api"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
+import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
 import { OpenCode } from "@opencode/client"
 import { createRemoteJWKSet, jwtVerify } from "jose"
@@ -181,7 +182,7 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-let services: { projects: Handler; domains: Handler; push: ReturnType<typeof createPush> } | undefined
+let services: { projects: Handler; domains: Handler; search: Handler; push: ReturnType<typeof createPush> } | undefined
 type Handler = (req: Request, url: URL) => Response | Promise<Response>
 
 /** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
@@ -196,6 +197,7 @@ async function serve() {
   services = {
     projects: createProjects(WORKSPACE),
     domains: createDomains({ root: DOMAINS_DIR, data: DOMAIN_DATA_DIR, state: State.dataDir() }),
+    search: createSearch(State.dataDir()),
     push,
   }
   await waitForUpstream()
@@ -342,6 +344,7 @@ Bun.serve({
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.domains(req, url)
     }
+    if (p === SEARCH) return services!.search(req, url)
     if (p === PUSH || p.startsWith(`${PUSH}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.push.handle(req, url)

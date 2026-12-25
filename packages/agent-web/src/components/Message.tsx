@@ -8,6 +8,8 @@ import type {
 import { Markdown } from "./Markdown"
 import { basename, languageOf, useOpenArtifact } from "../artifacts"
 import { sourcesOf } from "../sources"
+import { splitQuote } from "../quote"
+import { share } from "../share"
 import { blocksOf, delegated, duration, warningsOf, type Block, type Subagent } from "../turns"
 import { AnsweredQuestion } from "./Question"
 import { SourcesChip } from "./Sources"
@@ -64,9 +66,49 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+function ShareButton({ text }: { text: string }) {
+  const [note, setNote] = useState<string>()
+  return (
+    <>
+      <button
+        className="action"
+        title="공유"
+        aria-label="공유"
+        onClick={() =>
+          void share(text).then(
+            (result) => {
+              if (result !== "copied") return
+              setNote("복사했어요. 원하는 곳에 붙여 넣으세요.")
+              setTimeout(() => setNote(undefined), 2500)
+            },
+            () => setNote("공유하지 못했어요."),
+          )
+        }
+      >
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
+          <path
+            d="M8 10V2M5 4.7L8 2l3 2.7M5 7H3.5v6.5h9V7H11"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+      {note ? (
+        <small className="action-note" role="status">
+          {note}
+        </small>
+      ) : null}
+    </>
+  )
+}
+
 function UserMessage({ message, actions }: { message: SessionMessageUser; actions?: MessageActions }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(message.text)
+  const { quote, text } = splitQuote(message.text)
   const images = (message.files ?? []).filter((file) => file.mime.startsWith("image/"))
   const others = (message.files ?? []).filter((file) => !file.mime.startsWith("image/"))
 
@@ -110,7 +152,8 @@ function UserMessage({ message, actions }: { message: SessionMessageUser; action
         </div>
       ) : null}
       <div className="bubble">
-        {message.text}
+        {quote ? <blockquote className="user-quote">{quote}</blockquote> : null}
+        {text}
         {others.length ? (
           <div className="attachments">
             {others.map((file, i) => (
@@ -202,6 +245,7 @@ export function TurnView({
       {!live && (text || errors.length) ? (
         <div className="actions">
           {text ? <CopyButton text={[...said, text].join("\n\n")} /> : null}
+          {text ? <ShareButton text={[...said, text].join("\n\n")} /> : null}
           {last && actions ? (
             <button
               className="action"
@@ -224,10 +268,14 @@ export function TurnView({
               onClick={() => actions.onFork(newest)}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
-                <path d="M4.5 5.5v5M11.5 5.5c0 3-7 2-7 5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                <circle cx="4.5" cy="3.8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                <circle cx="11.5" cy="3.8" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                <circle cx="4.5" cy="12.2" r="1.7" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path
+                  d="M8 14V9.5L3.5 5M8 9.5L12.5 5M3.2 8V4.7h3.3M9.5 4.7h3.3V8"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </svg>
             </button>
           ) : null}

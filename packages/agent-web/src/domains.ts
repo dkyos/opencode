@@ -31,6 +31,9 @@ export type Draft = {
   ended: string
 }
 
+/** A conversation the search found; without a message only its title matched. */
+export type Found = { sessionID: string; title: string; messageID?: string; before: string; match: string; after: string }
+
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch(`/agent-api${path}`, {
     method,
@@ -40,6 +43,8 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
   if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
   return data
 }
+
+export const searchChats = (query: string) => call<Found[]>(`/search?q=${encodeURIComponent(query)}`)
 
 export const domainsApi = {
   list: () => call<Dataset[]>("/domains"),

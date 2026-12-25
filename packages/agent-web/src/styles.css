@@ -2309,3 +2309,154 @@ button:disabled {
   display: flex;
   gap: 8px;
 }
+
+/* Dictation, quotes, side questions and search results */
+.mic-bar {
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.mic-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: mic-pulse 1.2s ease-in-out infinite;
+}
+.mic-time {
+  min-width: 34px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mic-bar .btn {
+  padding: 5px 10px;
+  font-size: 13.5px;
+}
+/* While recording, its buttons need the room on a phone. */
+.composer-bar:has(.mic-bar) .model-select,
+.composer-bar:has(.mic-bar) .tool-toggle {
+  display: none;
+}
+.mic-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  animation: mic-spin 0.8s linear infinite;
+}
+@keyframes mic-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@keyframes mic-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.composer-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 4px 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--border-strong);
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.composer-quote span {
+  flex: 1;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: pre-wrap;
+}
+.user-quote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--border-strong);
+  font-size: 0.93em;
+  color: var(--text-muted);
+}
+.quote-button {
+  position: fixed;
+  z-index: 45;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 13.5px;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+.action-note {
+  margin-left: 4px;
+  color: var(--text-muted);
+}
+.aside-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+}
+.aside-thread {
+  flex: 1;
+  min-height: 60px;
+  overflow-y: auto;
+}
+.aside-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.aside-item .bubble {
+  align-self: flex-end;
+}
+.aside-form {
+  display: flex;
+  gap: 8px;
+}
+.aside-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  /* Below 16px iPhones zoom in on focus. */
+  font-size: 16px;
+}
+.found {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.found:hover {
+  background: var(--surface-muted);
+}
+.found-title {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.found small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-muted);
+}
+.found mark {
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+}

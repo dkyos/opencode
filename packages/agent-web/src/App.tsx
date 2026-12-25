@@ -13,6 +13,9 @@ import { loadSettings } from "./settings"
 import { goToPlace, placeOf, readPlace, savePlace } from "./reading"
 import { useConversation, useModels, useSessions } from "./store"
 import { useSubagents } from "./subagents"
+import { canDictate, dictationModel } from "./dictation"
+import { Aside } from "./components/Aside"
+import { QuoteButton } from "./components/QuoteButton"
 import { ContextMeter } from "./components/ContextMeter"
 import { QuestionCard } from "./components/Question"
 import { Queue } from "./components/Queue"
@@ -93,6 +96,8 @@ export function App() {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const [away, setAway] = useState(false)
+  const [quote, setQuote] = useState<string>()
+  const [asideOpen, setAsideOpen] = useState(false)
 
   // Side panel: closed, the artifact and file list (nothing open), one version of a conversation artifact (key and
   // index; "latest" follows new versions as they arrive), or a loose artifact such as a file from the browser.
@@ -137,6 +142,8 @@ export function App() {
   // Follow the stream while the reader is at the bottom; stop following once they scroll up.
   // Opening a conversation again returns to where it was being read, once its messages are there.
   const returning = useRef<string>(undefined)
+  /** A message the search found, to be shown once its conversation is loaded. */
+  const [jump, setJump] = useState<{ sessionID: string; messageID: string }>()
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el || !sessionID) return
@@ -148,8 +155,22 @@ export function App() {
         setAway(true)
       }
     }
+    if (conversation.loaded === sessionID && jump?.sessionID === sessionID) {
+      const key = groupTurns(conversation.messages).find((entry) =>
+        entry.kind === "turn" ? entry.messages.some((m) => m.id === jump.messageID) : entry.key === jump.messageID,
+      )?.key
+      setJump(undefined)
+      if (key && goToPlace(el, { key, offset: 24 })) {
+        pinned.current = false
+        setAway(true)
+        el.querySelector(`[data-entry="${key}"]`)?.animate(
+          [{ background: "var(--surface-muted)" }, { background: "transparent" }],
+          { duration: 2000, easing: "ease-in" },
+        )
+      }
+    }
     if (pinned.current) el.scrollTop = el.scrollHeight
-  }, [sessionID, conversation.loaded, conversation.messages, conversation.permissions, conversation.forms, subagents, sending])
+  }, [jump, sessionID, conversation.loaded, conversation.messages, conversation.permissions, conversation.forms, subagents, sending])
   const placing = useRef<ReturnType<typeof setTimeout>>(undefined)
   function rememberPlace(el: HTMLElement) {
     clearTimeout(placing.current)
@@ -165,6 +186,8 @@ export function App() {
     returning.current = sessionID
     pinned.current = true
     setAway(false)
+    setQuote(undefined)
+    setAsideOpen(false)
     setError(undefined)
     setPanel((current) => (current?.key || (current?.artifact && !current.artifact.path) ? undefined : current))
   }, [sessionID])
@@ -365,6 +388,7 @@ export function App() {
   const empty = !sessionID && !sending
   const projectChats = pageProject ? sessions.filter((s) => s.location.directory === pageProject.directory) : []
 
+  const voice = canDictate() ? dictationModel(models, fallback) : undefined
   const composer = (
     <Composer
       busy={conversation.busy}
@@ -373,6 +397,9 @@ export function App() {
       onModel={(m) => void chooseModel(m)}
       onSend={send}
       onStop={() => void stop()}
+      quote={quote}
+      onQuoteDone={() => setQuote(undefined)}
+      voice={voice}
       unsent={unsent?.sessionID === sessionID ? unsent : undefined}
       autoFocus={!mobile}
       tools={
@@ -401,7 +428,8 @@ export function App() {
         mobile={mobile}
         sessions={sessions}
         current={sessionID}
-        onSelect={(id) => {
+        onSelect={(id, messageID) => {
+          setJump(messageID ? { sessionID: id, messageID } : undefined)
           go(id)
           if (mobile) setSidebar(false)
         }}
@@ -445,6 +473,8 @@ export function App() {
           </button>
         }
       />
+      {asideOpen && sessionID ? <Aside sessionID={sessionID} onClose={() => setAsideOpen(false)} /> : null}
+      {sessionID ? <QuoteButton key={sessionID} within={scroller} onQuote={setQuote} /> : null}
       {settingsOpen ? <Settings prefs={prefs} onChange={setPrefs} onClose={() => setSettingsOpen(false)} /> : null}
       {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
@@ -482,6 +512,26 @@ export function App() {
               busy={conversation.busy}
               onBusy={conversation.setBusy}
             />
+          ) : null}
+          {sessionID && conversation.messages.length ? (
+            <button
+              className="icon-btn"
+              onClick={() => setAsideOpen(true)}
+              title="잠깐 질문 (대화에 남지 않음)"
+              aria-label="잠깐 질문"
+            >
+              <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+                <path
+                  d="M4.5 4h11A1.5 1.5 0 0117 5.5v7a1.5 1.5 0 01-1.5 1.5H9l-3.5 3v-3h-1A1.5 1.5 0 013 12.5v-7A1.5 1.5 0 014.5 4z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <path d="M8.3 7.6a1.8 1.8 0 113 1.4c-.7.5-1.3.8-1.3 1.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                <circle cx="10" cy="12" r="0.8" fill="currentColor" />
+              </svg>
+            </button>
           ) : null}
           <button
             className={`icon-btn topbar-files${panel ? " on" : ""}`}

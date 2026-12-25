@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { ModelInfo, ModelRef } from "@opencode/client"
+import { withQuote } from "../quote"
+import { Mic } from "./Mic"
 
 /** A file picked, pasted or dropped into the composer, sent to the server as a data URL. */
 export type Attachment = { id: string; name: string; mime: string; uri: string; size: number }
@@ -24,6 +26,11 @@ type Props = {
   placeholder?: string
   autoFocus?: boolean
   tools?: React.ReactNode
+  /** Part of a reply the next message is about. */
+  quote?: string
+  onQuoteDone?: () => void
+  /** Turns speech into text; without one there is no microphone. */
+  voice?: ModelRef
 }
 
 function readFile(file: File): Promise<Attachment> {
@@ -48,7 +55,7 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function Composer({ busy, disabled, models, model, onModel, onSend, onStop, placeholder, autoFocus, tools, unsent }: Props) {
+export function Composer({ busy, disabled, models, model, onModel, onSend, onStop, placeholder, autoFocus, tools, unsent, quote, onQuoteDone, voice }: Props) {
   const [text, setText] = useState("")
   const [files, setFiles] = useState<Attachment[]>([])
   const [notice, setNotice] = useState<string>()
@@ -59,6 +66,9 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
     setFiles((now) => (now.length ? now : unsent.files))
   }, [unsent])
   const area = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (quote) area.current?.focus()
+  }, [quote])
   const picker = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -87,7 +97,8 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
     setText("")
     setFiles([])
     setNotice(undefined)
-    await onSend(value, sending)
+    onQuoteDone?.()
+    await onSend(quote ? withQuote(quote, value) : value, sending)
   }
 
   const key = model ? `${model.providerID}/${model.id}` : ""
@@ -108,6 +119,14 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
         void add(e.dataTransfer.files)
       }}
     >
+      {quote ? (
+        <div className="composer-quote">
+          <span>{quote}</span>
+          <button className="icon-btn" onClick={onQuoteDone} title="인용 취소" aria-label="인용 취소">
+            ×
+          </button>
+        </div>
+      ) : null}
       {files.length ? (
         <div className="composer-files">
           {files.map((file) => (
@@ -194,6 +213,16 @@ export function Composer({ busy, disabled, models, model, onModel, onSend, onSto
             </option>
           ))}
         </select>
+        {voice ? (
+          <Mic
+            model={voice}
+            onNotice={setNotice}
+            onText={(words) => {
+              setText((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))
+              area.current?.focus()
+            }}
+          />
+        ) : null}
         {busy ? (
           <button className="send stop" onClick={onStop} title="중지" aria-label="중지">
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
