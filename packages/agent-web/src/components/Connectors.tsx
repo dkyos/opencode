@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import type { Connector } from "../../server/connectors"
-import { errorText, onEvent } from "../api"
+import { errorText, onEvent, onReconnect } from "../api"
 
 const API = "/agent-api/connectors"
 /** The page to come back to after a sign-in. */
@@ -42,9 +42,14 @@ export function ConnectorSettings() {
 
   useEffect(() => {
     void load()
-    return onEvent((event) => {
+    const offReconnect = onReconnect(() => void load())
+    const offEvent = onEvent((event) => {
       if (event.type.startsWith("mcp.")) void load()
     })
+    return () => {
+      offReconnect()
+      offEvent()
+    }
   }, [load])
 
   async function run(action: () => Promise<unknown>) {

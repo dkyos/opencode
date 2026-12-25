@@ -1,4 +1,5 @@
 import { OpenCode, type OpenCodeEvent } from "@opencode/client"
+import { standby } from "./standby"
 
 // Same origin in every environment: Vite (dev) or the gateway (Cloud Run) forwards /api to
 // `opencode serve` and adds the server credential, so the browser never holds the password.
@@ -10,12 +11,49 @@ type Listener = (event: Event) => void
 const listeners = new Set<Listener>()
 const reconnectListeners = new Set<() => void>()
 
-/** One shared event stream for the whole page; reconnects with backoff and tells callers to resync. */
+/** Any conversation or background job of the server, not only those of this page: closing the stream may stop it. */
+async function working() {
+  const [sessions, jobs] = await Promise.all([
+    client.session.active(),
+    client.experimental.job.list({ status: "running" }),
+  ])
+  return Object.keys(sessions).length > 0 || jobs.length > 0
+}
+
+const shown = () =>
+  new Promise<void>((resolve) => {
+    const check = () => {
+      if (document.hidden) return
+      document.removeEventListener("visibilitychange", check)
+      resolve()
+    }
+    document.addEventListener("visibilitychange", check)
+    check()
+  })
+
+/**
+ * One shared event stream for the whole page; reconnects with backoff and tells callers to resync. An open stream keeps
+ * the Cloud Run instance running and billed, so a hidden page closes it while the server has nothing to do.
+ */
 function run() {
   let attempt = 0
+  let away = false
+  let controller = new AbortController()
+  document.addEventListener(
+    "visibilitychange",
+    standby({
+      hidden: () => document.hidden,
+      working,
+      every: 60_000,
+      leave: () => {
+        away = true
+        controller.abort()
+      },
+    }),
+  )
   const loop = async () => {
     for (;;) {
-      const controller = new AbortController()
+      controller = new AbortController()
       try {
         for await (const event of client.event.subscribe({ signal: controller.signal })) {
           attempt = 0
@@ -25,7 +63,13 @@ function run() {
         // Stream dropped (Cloud Run request timeout, network change, deploy). Fall through.
       }
       attempt++
-      await new Promise((resolve) => setTimeout(resolve, Math.min(10_000, 500 * 2 ** attempt)))
+      if (!away) await new Promise((resolve) => setTimeout(resolve, Math.min(10_000, 500 * 2 ** attempt)))
+      // Also when it was closed during the wait above.
+      if (away) {
+        await shown()
+        away = false
+        attempt = 0
+      }
       // Events sent while disconnected are lost: everyone refetches what they show.
       reconnectListeners.forEach((listener) => listener())
     }

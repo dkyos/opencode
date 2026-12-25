@@ -64,6 +64,9 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
   Clone repositories into `/workspace` and push your results.
 - **Streams reconnect.** One event stream lasts at most one Cloud Run request timeout (1 hour). The UI
   reconnects and refetches after a drop.
+- **An open page costs money.** Its event stream keeps the instance running and billed. A hidden page closes the stream
+  once nothing has run on the server at two checks a minute apart (`src/standby.ts`), and reconnects when it is shown.
+  A page left visible stays connected.
 - **The agent can run shell commands** in the container as the `agent` user. Keep `ADMIN_EMAILS` to
   people you trust with that.
 
