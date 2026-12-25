@@ -1,4 +1,4 @@
-import type { PermissionRequest, SessionInfo, SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
+import type { PermissionRequest, SessionInfo, SessionMessageAssistant, SessionMessageInfo, SessionMessageUser } from "@opencode/client"
 
 type Part = SessionMessageAssistant["content"][number]
 export type WorkPart = Exclude<Part, { type: "text" }>
@@ -10,6 +10,25 @@ export type Block =
 /** One reply. The server stores a message per model call; readers see everything up to their next message as one. */
 export type Turn = { kind: "turn"; key: string; messages: SessionMessageAssistant[] }
 export type Entry = Turn | { kind: "message"; key: string; message: SessionMessageInfo }
+
+/** A message on its way: shown at once, until the server's own copy (same ID) arrives. */
+export type Sending = {
+  message: SessionMessageUser
+  /** Unknown while its new chat is being created. */
+  sessionID?: string
+  /** Sent from a page without a chat, which shows the new one from then on. */
+  fresh: boolean
+  /** Waits for its turn instead of being read right away. */
+  queued: boolean
+  /** An edit or retry: this message and everything after it give way to the new one. */
+  replaces?: string
+}
+
+export function withSending(messages: SessionMessageInfo[], sending?: Sending): SessionMessageInfo[] {
+  if (!sending || sending.queued || messages.some((message) => message.id === sending.message.id)) return messages
+  const cut = messages.findIndex((message) => message.id === sending.replaces)
+  return [...(cut < 0 ? messages : messages.slice(0, cut)), sending.message]
+}
 
 export function groupTurns(messages: SessionMessageInfo[]) {
   const entries: Entry[] = []

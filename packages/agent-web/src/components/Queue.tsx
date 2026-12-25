@@ -3,7 +3,7 @@ import type { SessionInboxUser } from "@opencode/client"
 import { client, errorText } from "../api"
 
 /** Messages waiting for the agent: next in line, or read at its next step when steered. */
-export function Queue({ items, onChange }: { items: SessionInboxUser[]; onChange: () => void }) {
+export function Queue({ items, sending, onChange }: { items: SessionInboxUser[]; sending?: string; onChange: () => void }) {
   const [error, setError] = useState<string>()
   const run = (action: Promise<unknown>) =>
     void action.then(
@@ -36,6 +36,12 @@ export function Queue({ items, onChange }: { items: SessionInboxUser[]; onChange
           </button>
         </div>
       ))}
+      {sending !== undefined ? (
+        <div className="queue-item">
+          <span className="queue-text">{sending || "첨부 파일"}</span>
+          <small>보내는 중</small>
+        </div>
+      ) : null}
       {error ? <div className="error-box">{error}</div> : null}
     </div>
   )

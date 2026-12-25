@@ -108,6 +108,8 @@ export function useConversation(sessionID: string | undefined) {
   const applied = useRef(0)
   const changed = useRef(0)
   const retry = useRef(() => {})
+  /** Whose folder the questions of connected MCP servers are asked in. It does not change. */
+  const directory = useRef<{ id: string; path: string }>(undefined)
   /** Set until a load that trusts only the server about `busy` has been shown. */
   const resyncing = useRef(false)
 
@@ -122,13 +124,18 @@ export function useConversation(sessionID: string | undefined) {
         // The API caps a page at 200: take the newest page and show it oldest first.
         client.message.list({ sessionID: id, limit: 200, order: "desc" }),
         client.permission.list({ sessionID: id }).catch(() => [] as PermissionRequest[]),
-        formsOf(id).catch(() => [] as FormInfo[]),
+        formsOf(id, directory.current?.id === id ? directory.current.path : undefined).catch(() => [] as FormInfo[]),
         client.session.inbox.list({ sessionID: id }).catch(() => []),
         client.session.get({ sessionID: id }),
       ])
       if (current.current !== id || order < applied.current) return
-      if (before !== changed.current) return retry.current()
+      directory.current = { id, path: session.location.directory }
       applied.current = order
+      // Overtaken by an event: the messages are still news, the rest is asked for again.
+      if (before !== changed.current) {
+        setState((prev) => ({ ...prev, loaded: id, messages: [...messages.data].reverse() }))
+        return retry.current()
+      }
       const busy = isBusy(session)
       const trusted = resyncing.current
       resyncing.current = false
@@ -214,11 +221,11 @@ export function useConversation(sessionID: string | undefined) {
 }
 
 /** Questions of a session, and those connected MCP servers ask: the server cannot tell which chat these belong to. */
-async function formsOf(sessionID: string) {
-  const { location } = await client.session.get({ sessionID })
+async function formsOf(sessionID: string, known?: string) {
+  const directory = known ?? (await client.session.get({ sessionID })).location.directory
   const [own, all] = await Promise.all([
     client.session.form.list({ sessionID }),
-    client.form.list({ location: { directory: location.directory } }).then(
+    client.form.list({ location: { directory } }).then(
       (result) => result.data,
       () => [],
     ),

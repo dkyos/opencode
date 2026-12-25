@@ -17,6 +17,7 @@
     "@fontsource-variable/source-serif-4": "5.3.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@opencode/client": "workspace:*",
+    "@opencode/schema": "workspace:*",
     "dompurify": "catalog:",
     "jose": "6.3.1",
     "katex": "0.18.11",

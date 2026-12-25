@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
-import { blocksOf, duration, groupTurns, warningsOf } from "../src/turns"
+import { blocksOf, duration, groupTurns, warningsOf, withSending, type Sending } from "../src/turns"
 
 const user = (id: string) => ({ id, type: "user", text: "질문", time: { created: 0 } }) as SessionMessageInfo
 const reply = (id: string, created: number, content: object[], time = {}) =>
@@ -61,4 +61,18 @@ test("takes the medicine warnings out of tool results, also when a script made t
     lines: [],
     missing: false,
   })
+})
+
+test("shows a message on its way once, in place of what an edit replaces", () => {
+  const list = [
+    { id: "msg_1", type: "user" },
+    { id: "msg_2", type: "assistant" },
+    { id: "msg_3", type: "user" },
+  ] as SessionMessageInfo[]
+  const sending = { message: { id: "msg_9", type: "user" }, fresh: false, queued: false } as Sending
+  const ids = (messages: SessionMessageInfo[]) => messages.map((message) => message.id)
+  expect(ids(withSending(list, sending))).toEqual(["msg_1", "msg_2", "msg_3", "msg_9"])
+  expect(ids(withSending(list, { ...sending, replaces: "msg_3" }))).toEqual(["msg_1", "msg_2", "msg_9"])
+  expect(ids(withSending([...list, sending.message], sending))).toEqual(["msg_1", "msg_2", "msg_3", "msg_9"])
+  expect(ids(withSending(list, { ...sending, queued: true }))).toEqual(["msg_1", "msg_2", "msg_3"])
 })

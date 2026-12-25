@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { ModelRef, SessionMessageAssistant, SessionMessageUser } from "@opencode/client"
+import { Identifier } from "@opencode/schema/identifier"
 import { client, errorText } from "./api"
 import { exportSession } from "./exporting"
 import { ArtifactContext, collectArtifacts, locate, relativeTo, type Artifact } from "./artifacts"
@@ -7,7 +8,7 @@ import { ArtifactPanel } from "./components/ArtifactPanel"
 import { Settings } from "./components/Settings"
 import { ProjectList, ProjectPage } from "./components/Projects"
 import { useProjects } from "./projects"
-import { groupTurns } from "./turns"
+import { groupTurns, withSending, type Sending } from "./turns"
 import { loadSettings } from "./settings"
 import { goToPlace, placeOf, readPlace, savePlace } from "./reading"
 import { useConversation, useModels, useSessions } from "./store"
@@ -75,6 +76,20 @@ export function App() {
   const [model, setModel] = useState<ModelRef>()
   const [error, setError] = useState<string>()
   const [unsent, setUnsent] = useState<Unsent & { sessionID: string | undefined }>()
+  const [sent, setSending] = useState<Sending>()
+  const arrived = Boolean(
+    sent && [...conversation.messages, ...conversation.queued].some((item) => item.id === sent.message.id),
+  )
+  // Not once the server has it, or an edit that drops the message later would bring it back.
+  useEffect(() => {
+    if (arrived) setSending(undefined)
+  }, [arrived])
+  // The new chat has opened: from here on the message belongs to it, and the start page is empty again.
+  useEffect(() => {
+    if (sessionID) setSending((now) => now && { ...now, fresh: false })
+  }, [sessionID])
+  const sending =
+    sent && !arrived && (sessionID ? sent.sessionID === sessionID : sent.fresh) ? sent : undefined
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const [away, setAway] = useState(false)
@@ -134,7 +149,7 @@ export function App() {
       }
     }
     if (pinned.current) el.scrollTop = el.scrollHeight
-  }, [sessionID, conversation.loaded, conversation.messages, conversation.permissions, conversation.forms, subagents])
+  }, [sessionID, conversation.loaded, conversation.messages, conversation.permissions, conversation.forms, subagents, sending])
   const placing = useRef<ReturnType<typeof setTimeout>>(undefined)
   function rememberPlace(el: HTMLElement) {
     clearTimeout(placing.current)
@@ -154,15 +169,41 @@ export function App() {
     setPanel((current) => (current?.key || (current?.artifact && !current.artifact.path) ? undefined : current))
   }, [sessionID])
 
-  async function prompt(id: string, text: string, files: ReadonlyArray<{ uri: string; name?: string }>) {
+  /** Shows a message before the server knows it. */
+  function announce(text: string, files: ReadonlyArray<{ uri: string; name?: string }>, replaces?: string): Sending {
     pinned.current = true
-    // While the agent works a message waits for its turn; the queue above the composer can move it forward.
-    const delivery = id === sessionID && conversation.busy ? ("queue" as const) : undefined
+    const next: Sending = {
+      message: {
+        id: `msg_${Identifier.ascending()}`,
+        type: "user",
+        time: { created: Date.now() },
+        text,
+        files: files.map((file) => {
+          const [, mime = "", data = ""] = file.uri.match(/^data:([^;,]*)[^,]*,(.*)$/s) ?? []
+          return { mime, data, name: file.name, source: { type: "inline" } }
+        }),
+      },
+      sessionID,
+      fresh: !sessionID,
+      // While the agent works a message waits for its turn; the queue above the composer can move it forward.
+      queued: Boolean(sessionID && conversation.busy),
+      replaces,
+    }
+    setSending(next)
+    return next
+  }
+
+  async function prompt(
+    id: string,
+    { message, queued }: Sending,
+    files: ReadonlyArray<{ uri: string; name?: string }>,
+  ) {
     conversation.setBusy(true)
     await client.session.prompt({
       sessionID: id,
-      text,
-      delivery,
+      id: message.id,
+      text: message.text,
+      delivery: queued ? "queue" : undefined,
       files: files.length ? files.map((file) => ({ uri: file.uri, name: file.name })) : undefined,
     })
   }
@@ -190,6 +231,7 @@ export function App() {
     setUnsent(undefined)
     const wasBusy = Boolean(sessionID && conversation.busy)
     let id = sessionID
+    const next = announce(text, files)
     try {
       if (!id) {
         const created = await client.session.create({
@@ -197,11 +239,12 @@ export function App() {
           location: pageProject ? { directory: pageProject.directory } : undefined,
         })
         id = created.id
+        setSending((now) => now && { ...now, sessionID: created.id })
         if (!searchDraft) await setSearch(id, false, created.permissions ?? [])
         go(id)
         void reloadSessions()
       }
-      await prompt(id, text, files)
+      await prompt(id, next, files)
     } catch (err) {
       failed(err, wasBusy, { text, files, sessionID: id })
     }
@@ -209,6 +252,7 @@ export function App() {
 
   /** The message goes back into the composer. An agent that was working still is: only the server knows better. */
   function failed(err: unknown, wasBusy: boolean, message: Unsent & { sessionID: string | undefined }) {
+    setSending(undefined)
     conversation.setBusy(wasBusy)
     void conversation.reload(true)
     setUnsent(message)
@@ -221,10 +265,11 @@ export function App() {
     setError(undefined)
     setUnsent(undefined)
     const files = (from.files ?? []).map((file) => ({ uri: `data:${file.mime};base64,${file.data}`, name: file.name }))
+    const next = announce(text, files, from.id)
     try {
       // Staged only: the server drops the old messages together with accepting the new one, never without it.
       await client.session.revert.stage({ sessionID, messageID: from.id, files: false })
-      await prompt(sessionID, text, files)
+      await prompt(sessionID, next, files)
     } catch (err) {
       // Refused while a run is on, i.e. when the prompt did arrive and only its response was lost.
       await client.session.revert.clear({ sessionID }).catch(() => {})
@@ -312,12 +357,12 @@ export function App() {
     }
   }
 
-  const visible = conversation.messages.filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction")
+  const visible = withSending(conversation.messages, sending).filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction")
   const last = visible[visible.length - 1]
-  const waiting = conversation.busy && conversation.forms.length === 0 && (!last || last.type === "user")
+  const waiting = (conversation.busy || Boolean(sending)) && conversation.forms.length === 0 && (!last || last.type === "user")
   const entries = groupTurns(visible)
   const lastTurn = entries.findLast((entry) => entry.kind === "turn")
-  const empty = !sessionID
+  const empty = !sessionID && !sending
   const projectChats = pageProject ? sessions.filter((s) => s.location.directory === pageProject.directory) : []
 
   const composer = (
@@ -465,7 +510,7 @@ export function App() {
               goProject(created.id)
             }}
           />
-        ) : route.project ? (
+        ) : route.project && !sending ? (
           pageProject ? (
             <ProjectPage
               key={pageProject.id}
@@ -563,8 +608,12 @@ export function App() {
                   </svg>
                 </button>
               ) : null}
-              {conversation.queued.length ? (
-                <Queue items={conversation.queued} onChange={() => void conversation.reload()} />
+              {conversation.queued.length || sending?.queued ? (
+                <Queue
+                  items={conversation.queued}
+                  sending={sending?.queued ? sending.message.text : undefined}
+                  onChange={() => void conversation.reload()}
+                />
               ) : null}
               {composer}
               <div className="disclaimer">에이전트는 실수를 할 수 있습니다. 중요한 정보는 직접 확인하세요.</div>
