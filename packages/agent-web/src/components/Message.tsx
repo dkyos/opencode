@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { ModelTrail } from "./ModelTrail"
 import type {
   SessionMessageAssistant,
   SessionMessageAssistantTool,
@@ -232,6 +233,7 @@ export function TurnView({
         </div>
       ))}
       {sources.length && text ? <SourcesChip sources={sources} /> : null}
+      <ModelTrail messages={messages} />
       {!live && (text || errors.length) ? (
         <div className="actions">
           {text ? <CopyButton text={text} /> : null}

@@ -2,16 +2,34 @@
  * How far the agent may go on one request, as opencode config: model steps per turn (AGENT_STEPS, at the last one it must
  * answer without tools), and the limits plugin/index.ts keeps, with AGENT_BUDGET_USD per request (0 turns the budget off).
  *
+ * AUTO_MODELS ("provider/fast,balanced,strong") are the models Auto picks from (plugin/auto); empty leaves Auto out. Auto
+ * itself, "provider/auto", is an alias of the fast one that the plugin sends elsewhere.
+ *
  * `bun server/loop.ts` prints it for ./run.sh server.
  */
 import { resolve } from "node:path"
 
+export const AUTO_MODELS = "google-vertex/gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-4-neon"
+
 export function loopConfig(plugin: string, env: Record<string, string | undefined> = process.env) {
   const steps = positive(env.AGENT_STEPS, 30)
+  const auto = env.AUTO_MODELS ?? AUTO_MODELS
+  const slash = auto.indexOf("/")
+  const provider = auto.slice(0, slash)
+  const models = auto
+    .slice(slash + 1)
+    .split(",")
+    .map((id) => id.trim())
   const agents = ["build", "general", "explore"]
   return {
     ...(steps ? { agents: Object.fromEntries(agents.map((id) => [id, { steps: Math.ceil(steps) }])) } : {}),
-    plugins: [{ package: resolve(plugin), options: { budget: positive(env.AGENT_BUDGET_USD, 1) } }],
+    ...(auto ? { providers: { [provider]: { models: { auto: { modelID: models[0], name: "Auto" } } } } } : {}),
+    plugins: [
+      {
+        package: resolve(plugin),
+        options: { budget: positive(env.AGENT_BUDGET_USD, 1), ...(auto ? { auto: { provider, models } } : {}) },
+      },
+    ],
   }
 }
 

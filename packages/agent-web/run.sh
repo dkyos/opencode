@@ -23,7 +23,7 @@ export OPENCODE_PASSWORD="${OPENCODE_PASSWORD:-dev}"
 cmd="${1:-dev}"
 case "${cmd}" in
   server)
-    export DEFAULT_MODEL="${DEFAULT_MODEL:-google-vertex/gemini-3.5-flash-lite}"
+    export DEFAULT_MODEL="${DEFAULT_MODEL:-google-vertex/auto}"
     OPENCODE_CONFIG_CONTENT="${OPENCODE_CONFIG_CONTENT:-$(bun "${HERE}/server/loop.ts")}"
     export OPENCODE_CONFIG_CONTENT
     exec bun run --cwd "${ROOT}/packages/cli" src/index.ts serve --hostname 127.0.0.1 --port 4096

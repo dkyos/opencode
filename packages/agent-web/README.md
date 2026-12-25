@@ -49,7 +49,7 @@ deploy/setup-iap-domain.sh                        # once, after the first deploy
 | Image | Artifact Registry `<region>-docker.pkg.dev/<project>/agent/web` |
 | Build | `deploy/cloudbuild.yaml` (context: repository root, `.gcloudignore`) using `deploy/Dockerfile` |
 | IAM | `gcp-infra` layout: build as `app-deployer@`, runtime as `agent-run@` |
-| Model | Gemini on Vertex AI via the runtime SA (`roles/aiplatform.user`), default `google-vertex/gemini-3.5-flash-lite`, location `global` |
+| Model | Gemini on Vertex AI via the runtime SA (`roles/aiplatform.user`), default `google-vertex/auto` (see [Auto](#auto)), location `global` |
 | Other providers | add a secret `agent--<NAME>` and a `--set-secrets` line in `deploy/cloudbuild.yaml` |
 
 ### Limits
@@ -90,3 +90,28 @@ The budget counts catalog prices, so models without a price never reach it. It s
 A message sent while the agent works is read at its next step; 끝난 뒤 keeps it for after the reply. 목표 turns a message
 into a goal (opencode's `/goal`): a reviewer checks each reply and the agent goes on until the goal is met, at most 50
 rounds. A restart pauses a goal.
+
+## Auto
+
+`<provider>/auto`, the default, is not a model: `plugin/auto/` answers each step with one of three. `AUTO_MODELS`
+(`provider/fast,balanced,strong`, one provider) sets them, by default Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen and
+Gemini 4 Neon; an empty value removes Auto. Under a reply, "Auto · …" opens to the model, the reason, the time and the
+cost of every step.
+
+- **At the start of a request** rules (length, code, lists, keywords) and the fast model's 1–3 rating of the request, at most
+  2.5 s, make a score, and the score a tier. Greetings, regenerating (one tier up) and `explore` subagents skip the rating.
+- **Within a request** the model stays: another one has to read the whole conversation without a cache. It goes up once
+  after three failed tool calls in a row, and from strong to balanced once files are written, when that is cheaper with
+  the lost cache counted. A model that fails rests for five minutes and its neighbour takes over.
+- `plugin/auto/policy.ts` holds every number. The first ones are judgement, not measurements: change them from the log.
+
+The log is `agent-auto.db` in opencode's data directory, so it is part of the saved state. It holds no conversation text.
+`turn` has the features, the rating, the tier with its probability (one request in ten next to a bound takes the other
+side, to compare), the outcome, the cost, and what the user did next: `regenerated`, `edited`, `switched:<model>` or
+`continued`. `step` has the model, tokens, cost, times and failures of each call. For example:
+
+```sql
+SELECT policy, tier, count(*) requests, avg(cost) cost, avg((ended - started) / 1000.0) seconds,
+  avg(feedback IN ('regenerated', 'edited') OR feedback LIKE 'switched:%') unhappy
+FROM turn WHERE agent = 'build' GROUP BY policy, tier;
+```

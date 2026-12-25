@@ -1,5 +1,6 @@
 /**
- * What agent-web adds to the agent loop, loaded into opencode by server/loop.ts: two limits.
+ * What agent-web adds to the agent loop, loaded into opencode by server/loop.ts: Auto, which picks the model (auto/), and
+ * two limits.
  *
  * - Repeats: a call that keeps giving the same result while nothing new is tried is refused, so the model changes course.
  * - Budget: one request, subagents and goal rounds included, may spend `budget` dollars. The model is told to wrap up at
@@ -9,6 +10,7 @@
  * The state is in memory: a turn resumed after a restart starts with a fresh allowance.
  */
 import type { Plugin } from "@opencode/plugin"
+import { setupAuto } from "./auto"
 
 type Context = Parameters<Plugin.Plugin["setup"]>[0]
 
@@ -63,6 +65,7 @@ export const stable = (value: unknown): string =>
 const plugin: Plugin.Plugin = {
   id: "agent-web.loop",
   async setup(ctx: Context) {
+    await setupAuto(ctx)
     const limit = Number(ctx.options.budget ?? 0)
     const repeats = new Map<string, ReturnType<typeof createRepeats>>()
     const budgets = new Map<string, ReturnType<typeof createBudget>>()

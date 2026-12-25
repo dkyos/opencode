@@ -13,6 +13,7 @@ import { loadSettings } from "./settings"
 import { goToPlace, placeOf, readPlace, savePlace } from "./reading"
 import { siteConfig, useConversation, useModels, useSessions } from "./store"
 import { useSubagents } from "./subagents"
+import { AutoContext, nameOf, useAutoSteps } from "./auto"
 import { canDictate, dictationModel } from "./dictation"
 import { Aside } from "./components/Aside"
 import { QuoteButton } from "./components/QuoteButton"
@@ -80,7 +81,9 @@ export function App() {
   const { sessions, reload: reloadSessions } = useSessions()
   const conversation = useConversation(sessionID)
   const subagents = useSubagents(sessionID)
+  const autoSteps = useAutoSteps(sessionID)
   const { models, fallback, unsaved } = useModels()
+  const auto = useMemo(() => ({ steps: autoSteps, name: nameOf(models) }), [autoSteps, models])
   const [model, setModel] = useState<ModelRef>()
   const [error, setError] = useState<string>()
   const [unsent, setUnsent] = useState<Unsent & { sessionID: string | undefined }>()
@@ -488,6 +491,7 @@ export function App() {
   )
 
   return (
+    <AutoContext.Provider value={auto}>
     <ArtifactContext.Provider value={openArtifact}>
     <div className={`app${panel ? " with-panel" : ""}`}>
       <Sidebar
@@ -771,5 +775,6 @@ export function App() {
       ) : null}
     </div>
     </ArtifactContext.Provider>
+    </AutoContext.Provider>
   )
 }

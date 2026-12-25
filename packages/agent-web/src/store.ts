@@ -301,7 +301,8 @@ export function useModels() {
         // The gateway's MODELS allow list hides models this deployment cannot call.
         const allowed = site.models ? new Set(site.models) : undefined
         const usable = allowed ? list.data.filter((m) => allowed.has(`${m.providerID}/${m.id}`)) : list.data
-        setModels(usable)
+        // Auto is no model of its own, so its place by release date says nothing.
+        setModels(usable.toSorted((a, b) => Number(b.id === "auto") - Number(a.id === "auto")))
         const ref = (m: ModelInfo): ModelRef => ({ id: m.id, providerID: m.providerID })
         const wanted = site.defaultModel ?? ""
         const slash = wanted.indexOf("/")

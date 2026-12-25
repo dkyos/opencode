@@ -14,6 +14,7 @@ import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import * as State from "./state"
 import { loopConfig } from "./loop"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
+import { AUTO_STEPS, createAutoSteps } from "./auto"
 import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
 import { OpenCode } from "@opencode/client"
@@ -180,7 +181,7 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-let services: { projects: Handler; search: Handler; push: ReturnType<typeof createPush> } | undefined
+let services: { projects: Handler; search: Handler; auto: Handler; push: ReturnType<typeof createPush> } | undefined
 type Handler = (req: Request, url: URL) => Response | Promise<Response>
 
 /** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
@@ -195,6 +196,7 @@ async function serve() {
   services = {
     projects: createProjects(WORKSPACE),
     search: createSearch(State.dataDir()),
+    auto: createAutoSteps(State.dataDir()),
     push,
   }
   await waitForUpstream()
@@ -339,6 +341,7 @@ Bun.serve({
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.projects(req, url)
     }
+    if (p === AUTO_STEPS) return services!.auto(req, url)
     if (p === SEARCH) return services!.search(req, url)
     if (p === PUSH || p.startsWith(`${PUSH}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
