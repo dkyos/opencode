@@ -10,3 +10,9 @@ node_modules
 **/.turbo
 **/.vite
 **/coverage
+# Local secrets.
+.env
+.env.*
+**/.env
+**/.env.*
+opencode.json

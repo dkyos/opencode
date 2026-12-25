@@ -9,3 +9,9 @@ node_modules
 **/target
 packages/desktop
 packages/agent-web/deploy/config.env
+# Local secrets: this file replaces .gitignore for the upload.
+.env
+.env.*
+**/.env
+**/.env.*
+/opencode.json
