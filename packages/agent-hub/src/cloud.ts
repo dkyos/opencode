@@ -1,14 +1,15 @@
 /**
  * The hub on Cloud Run. The same image runs as three services, by ROLE:
  *
- *   app       behind IAP: signs people in and passes on to their cell, which it makes on Cloud Run
- *   admin     behind IAP: the pages for admins. One instance at most, as members.ts wants it
+ *   app       signs people in with Google and passes on to their cell, which it makes on Cloud Run
+ *   admin     the pages for admins, with a sign-in of its own. One instance at most, as members.ts wants it
  *   service   what the cells, the connection gateway and Cloud Scheduler call, each with a key or token of its own that is
  *             checked here. One instance at most: it holds what running calls may cost
  *
  * `app` and `admin` have addresses of their own because what a cell answers may be made by its agent.
  */
-import { agentCheck, userCheck } from "@opencode/agent-connect/auth"
+import { agentCheck } from "@opencode/agent-connect/auth"
+import { googleSignIn } from "@opencode/agent-connect/signin"
 import { firestore, metadataToken, sealed } from "@opencode/agent-connect/store"
 import { createRemoteJWKSet } from "jose"
 import { createAdmin } from "./admin"
@@ -78,11 +79,15 @@ async function forget(email: string) {
   if (!res.ok) throw new Error(`the connection gateway answered ${res.status}`)
 }
 
-/** Whoever IAP signed in; the hub's own list says who may use it. */
-const check = () =>
-  userCheck({
-    audience: env("IAP_AUDIENCE"),
-    ...(fake ? { keys: createRemoteJWKSet(new URL("/iap-keys", fake)) } : {}),
+/** Anybody with a Google account; the hub's own list says who may use it. */
+const signIn = (url: string, days: number, note?: string) =>
+  googleSignIn({
+    clientId: env("LOGIN_CLIENT_ID"),
+    url,
+    secret: env("HUB_STORE_KEY"),
+    days,
+    note,
+    ...(fake ? { authorize: `${fake}/authorize`, keys: createRemoteJWKSet(new URL("/google-keys", fake)) } : {}),
   })
 
 const cells = () =>
@@ -99,7 +104,10 @@ const cells = () =>
     env: cellEnv({ service: env("SERVICE_URL"), admin: env("ADMIN_URL"), connect: env("CONNECT_URL") }),
   })
 
-if (role === "app") listen(createFront({ check: check(), members, cells: cells(), keys, audit }))
+if (role === "app") {
+  const login = signIn(env("APP_URL"), 14, "Google 계정으로 로그인해 주세요. 처음이면 관리자에게 사용 신청이 가요.")
+  listen(login.wrap(createFront({ check: login.check, members, cells: cells(), keys, audit })))
+}
 
 if (role === "admin") {
   await members.recover(
@@ -117,8 +125,9 @@ if (role === "admin") {
     usage,
     forget,
   })
-  const pages = createAdmin({ check: check(), members, cells: made, usage, audit, care, app: env("APP_URL") })
-  listen(pages)
+  const login = signIn(env("ADMIN_URL"), 1, "관리자의 Google 계정으로 로그인해 주세요.")
+  const pages = createAdmin({ check: login.check, members, cells: made, usage, audit, care, app: env("APP_URL") })
+  listen(login.wrap(pages))
 }
 
 if (role === "service") {

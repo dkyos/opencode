@@ -3,6 +3,7 @@
  *
  *   members   by a hash of the email
  *   cells     by id, with a hash of the key with which the cell shows who it is
+ *   requests  by a hash of the email: who signed in and is not a member. They have no cell until an admin lets them in
  *
  * A cell keeps its id when its key changes. One that is closed gets nothing any more, whatever key it has.
  *
@@ -30,10 +31,14 @@ export type Member = {
 /** `url` is where the cell answers, on Cloud Run. */
 type Cell = { owner: string; key?: string; closed: boolean; url?: string }
 
+export type Request = { email: string; at: number; declined?: boolean }
+
 /** Shown to the user as it is. */
 export class Refused extends Error {}
 
 const MOST = 1000
+/** Anybody with a Google account can ask. */
+const MOST_REQUESTS = 200
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
 const idOf = (email: string) => hash(email.toLowerCase())
@@ -74,9 +79,35 @@ export function createMembers(store: Store) {
     if (!(await store.put("members", idOf(email), member, { version: null }))) await store.remove("cells", cell)
   }
 
+  const requests = async () =>
+    (await store.list<Request>("requests", MOST))
+      .map((item) => item.data)
+      .filter((item) => !item.declined)
+      .sort((a, b) => a.at - b.at)
+
   return {
     find,
     list,
+    /** Those who wait for an admin, the first one first. */
+    requests,
+    /** Asks for someone who is not a member. `full` says that too many wait already. */
+    async ask(email: string): Promise<"new" | "waiting" | "declined" | "full"> {
+      const found = (await store.get<Request>("requests", idOf(email)))?.data
+      if (found) return found.declined ? "declined" : "waiting"
+      if ((await requests()).length >= MOST_REQUESTS) return "full"
+      const request: Request = { email: email.toLowerCase(), at: Date.now() }
+      return (await store.put("requests", idOf(email), request, { version: null })) ? "new" : "waiting"
+    },
+    /** An admin's answer. Only to someone who asked, and only once. */
+    answer: (email: string, yes: boolean) =>
+      alone(async () => {
+        const found = (await store.get<Request>("requests", idOf(email)))?.data
+        if (!found || found.declined) throw new Refused("이미 처리한 신청이에요.")
+        if (!yes) return void (await update<Request>("requests", idOf(email), (now) => ({ ...now, declined: true })))
+        if ((await list()).length >= MOST) throw new Refused(`구성원은 ${MOST}명까지 추가할 수 있어요.`)
+        await create(found.email, "member")
+        await store.remove("requests", idOf(email))
+      }),
     /** Adds the addresses in a text, however they are separated. Answers with the new ones. */
     add: (text: string, role: Role = "member") =>
       alone(async () => {
@@ -94,7 +125,10 @@ export function createMembers(store: Store) {
         const known = new Set((await list()).map((member) => member.email))
         const fresh = emails.filter((email) => !known.has(email))
         if (known.size + fresh.length > MOST) throw new Refused(`구성원은 ${MOST}명까지 추가할 수 있어요.`)
-        for (const email of fresh) await create(email, role)
+        for (const email of fresh) {
+          await create(email, role)
+          await store.remove("requests", idOf(email))
+        }
         return fresh
       }),
     change: (email: string, change: Partial<Pick<Member, "role" | "active" | "left" | "limits" | "halt">>) =>

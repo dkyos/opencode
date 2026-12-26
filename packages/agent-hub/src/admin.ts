@@ -33,8 +33,9 @@ export function createAdmin(options: {
 
   // ── 현황 ──
   async function overview() {
-    const [list, month, set, running, saved] = await Promise.all([
+    const [list, asking, month, set, running, saved] = await Promise.all([
       members.list(),
+      members.requests(),
       usage.list(),
       usage.settings(),
       cells.running(),
@@ -77,8 +78,13 @@ export function createAdmin(options: {
             ${meter(all.cost, set.company)}
           </div>
         </dl>
-        ${near.length || left.length
+        ${asking.length || near.length || left.length
           ? html`<h2>확인할 것</h2>
+              ${asking.length
+                ? html`<a class="row" href="/people"
+                    ><b>사용 신청 ${asking.length}건</b><span>허락을 기다려요</span></a
+                  >`
+                : ""}
               ${near.map(
                 ({ member, text }) =>
                   html`<a class="row" href="/people/${member.cell}"
@@ -142,8 +148,9 @@ export function createAdmin(options: {
 
   // ── 구성원 ──
   async function people(find = "", number = 1) {
-    const [all, month, set, running] = await Promise.all([
+    const [all, asking, month, set, running] = await Promise.all([
       members.list(),
+      members.requests(),
       usage.list(),
       usage.settings(),
       cells.running(),
@@ -153,7 +160,22 @@ export function createAdmin(options: {
     const at = Math.min(last, Math.max(1, number || 1))
     return page(
       "구성원",
-      html`<details ${all.length < 2 ? "open" : ""}>
+      html`${asking.length && !find
+          ? html`<h2>사용 신청 ${asking.length}건</h2>
+              <p><small>모르는 사람이면 거절하세요. 허락하면 바로 쓸 수 있고, 모델 비용이 들어요.</small></p>
+              ${asking.map(
+                (item) =>
+                  html`<div class="row">
+                    <div><b>${item.email}</b><br /><span>${time(item.at)}</span></div>
+                    <form method="post" action="/people/answer" class="bar">
+                      <input type="hidden" name="email" value="${item.email}" />
+                      <button name="answer" value="yes" aria-label="${item.email} 허락">허락</button>
+                      <button name="answer" value="no" class="plain" aria-label="${item.email} 거절">거절</button>
+                    </form>
+                  </div>`,
+              )}`
+          : ""}
+        <details ${all.length < 2 && !asking.length ? "open" : ""}>
           <summary>구성원 추가</summary>
           <form method="post" action="/people/add">
             <label
@@ -483,6 +505,13 @@ export function createAdmin(options: {
       for (const email of added) await audit.add("member.add", me.email, email)
       return to("/people")
     }
+    if (pathname === "/people/answer") {
+      const [email, answer] = [String(form.get("email") ?? ""), form.get("answer")]
+      if (answer !== "yes" && answer !== "no") throw new Refused("다시 시도해 주세요.")
+      await members.answer(email, answer === "yes")
+      await audit.add(answer === "yes" ? "member.allow" : "member.decline", me.email, email)
+      return to("/people")
+    }
     if (pathname === "/settings") {
       const value = (key: string) => amount(String(form.get(key) ?? ""))
       const next = {
@@ -513,7 +542,7 @@ export function createAdmin(options: {
       return pageOf(
         html`<a href="${options.app}">에이전트로 가기</a>`,
         "관리자만 볼 수 있어요",
-        html`<p>관리자에게 문의해 주세요.</p>`,
+        html`<p>${email ? `${email} 계정은 관리자가 아니에요. ` : ""}<a href="/login">다른 계정으로 로그인</a></p>`,
         403,
       )
     const url = new URL(req.url)

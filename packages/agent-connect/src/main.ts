@@ -1,7 +1,7 @@
 /**
  * The connection gateway. The same image runs as two Cloud Run services, by ROLE:
  *
- *   admin   behind IAP: the user connects servers, grades tools and approves writes
+ *   admin   the user connects servers, grades tools and approves writes. Behind IAP; with a hub it signs people in itself
  *   mcp     for the chat app's service account only: calls the tools
  *
  * ROLE=local runs both on this machine without sign-in, on PORT and PORT+1, with its records in DATA_DIR.
@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { agentCheck, hubChecks, userCheck, type Check } from "./auth"
+import { googleSignIn } from "./signin"
 import { createSides } from "./sides"
 import { firestore, metadataToken, sealed, sqlite } from "./store"
 
@@ -50,10 +51,13 @@ const hub = process.env.HUB_URL
   : undefined
 const admin = local ? `http://localhost:${port}` : new URL(env("ADMIN_URL")).origin
 
-const emailCheck = (): Check => userCheck({ audience: env("IAP_AUDIENCE"), emails: hub ? undefined : emails("ADMIN_EMAILS") })
+const signIn =
+  hub && role === "admin"
+    ? googleSignIn({ clientId: env("LOGIN_CLIENT_ID"), url: admin, secret: env("CONNECT_KEY"), days: 7 })
+    : undefined
 const user = (): Check => {
-  if (hub) return hub.members(local ? hub.link : emailCheck())
-  return local ? async () => "local" : emailCheck()
+  if (hub) return hub.members(signIn?.check ?? hub.link)
+  return local ? async () => "local" : userCheck({ audience: env("IAP_AUDIENCE"), emails: emails("ADMIN_EMAILS") })
 }
 const agent = (): Check => {
   if (hub) return hub.members(hub.agent)
@@ -80,7 +84,7 @@ function listen(port: number, handle: (req: Request) => Promise<Response>) {
   })
   process.on("SIGTERM", () => void server.stop().then(() => process.exit(0)))
 }
-if (role !== "mcp") listen(port, sides.admin(user()))
+if (role !== "mcp") listen(port, signIn ? signIn.wrap(sides.admin(user())) : sides.admin(user()))
 const agentSide = sides.agent(agent())
 if (role !== "admin")
   listen(local ? port + 1 : port, async (req) => {

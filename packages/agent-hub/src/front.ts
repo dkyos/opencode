@@ -1,5 +1,6 @@
 /**
- * What the browser reaches: it signs the person in and passes everything on to their own cell.
+ * What the browser reaches: it signs the person in and passes everything on to their own cell. Who is not a member asks to
+ * be one by signing in.
  *
  * What a cell answers can have been made by its agent. It is shown only to the person it belongs to, and this address has
  * nothing else on it: who may use the app is managed at another one (admin.ts).
@@ -26,7 +27,7 @@ const OURS = [
 ]
 
 const page = (title: string, text: string, status: number) =>
-  pageOf(html`<a href="/">Agent</a>`, title, html`<p>${text}</p>`, status)
+  pageOf(html`<a href="/">Agent</a><a href="/login">다른 계정으로 로그인</a>`, title, html`<p>${text}</p>`, status)
 
 export function createFront(options: { check: Check; members: Members; cells: Cells; keys: Keys; audit: Audit }) {
   const { members, cells, keys } = options
@@ -35,8 +36,18 @@ export function createFront(options: { check: Check; members: Members; cells: Ce
     const email = await options.check(req)
     if (!email) return page("로그인이 필요해요", "회사 계정으로 다시 로그인해 주세요.", 401)
     const member = await members.find(email)
-    if (!member)
-      return page("아직 사용할 수 없어요", `${email} 계정은 초대되지 않았어요. 관리자에게 추가를 부탁해 주세요.`, 403)
+    if (!member) {
+      const asked = await members.ask(email)
+      if (asked === "new") await options.audit.add("member.ask", email)
+      if (asked === "declined") return page("신청이 거절됐어요", `${email} · 관리자에게 문의해 주세요.`, 403)
+      if (asked === "full")
+        return page("지금은 신청할 수 없어요", "기다리는 신청이 많아요. 관리자에게 알려 주세요.", 503)
+      return page(
+        "사용을 신청했어요",
+        `${email} · 관리자가 허락하면 바로 쓸 수 있어요. 나중에 이 주소로 다시 들어오세요.`,
+        403,
+      )
+    }
     if (!member.active) return page("사용이 중지됐어요", "관리자에게 문의해 주세요.", 403)
     void options.audit.once(`${member.cell} in ${today()}`, "sign-in", member.email)
     void members.saw(member).catch((err: Error) => console.error(`members: ${err.message}`))

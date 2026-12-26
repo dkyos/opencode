@@ -124,3 +124,44 @@ test("the pages show use and limits, escaped, and the settings change them", asy
   expect(performance.now() - started).toBeLessThan(500)
   for (const path of ["/data", "/settings", "/audit"]) expect(await look(path)).toContain("<h1>")
 })
+
+test("who signs in without being a member asks, and gets a cell only once an admin says yes", async () => {
+  const { press, look, members, member, steps, acts, ...parts } = await setup()
+  const { createFront } = await import("../src/front")
+  const front = createFront({ ...parts, members })
+  const go = (email: string) => front(new Request("http://app.test/", { headers: { "test-user": email } }))
+  expect(await (await go("new@y.com")).text()).toContain("사용을 신청했어요")
+  await Promise.all([go("new@y.com"), go("other@y.com"), go("other@y.com")])
+  expect((await members.requests()).map((item) => item.email).sort()).toEqual(["new@y.com", "other@y.com"])
+  expect(steps).toEqual([])
+  expect(await member("new@y.com")).toBeUndefined()
+  expect(await look("/")).toContain("사용 신청 2건")
+  expect(await look("/people")).toContain("other@y.com")
+
+  expect((await press("/people/answer", { email: "new@y.com", answer: "yes" })).status).toBe(303)
+  expect(await member("new@y.com")).toMatchObject({ role: "member", active: true })
+  expect((await go("new@y.com")).status).toBe(200)
+  await press("/people/answer", { email: "other@y.com", answer: "no" })
+  expect(await (await go("other@y.com")).text()).toContain("거절")
+  // Neither twice, nor for somebody who never asked.
+  expect((await press("/people/answer", { email: "other@y.com", answer: "yes" })).status).toBe(400)
+  expect((await press("/people/answer", { email: "nobody@y.com", answer: "yes" })).status).toBe(400)
+  expect(await members.requests()).toEqual([])
+  expect((await acts()).filter((act) => act.startsWith("member."))).toEqual([
+    "member.decline",
+    "member.allow",
+    "member.ask",
+    "member.ask",
+  ])
+  // An admin who changes their mind adds them.
+  await members.add("other@y.com")
+  expect((await go("other@y.com")).status).toBe(200)
+})
+
+test("a stranger cannot fill the list without end", async () => {
+  const { members } = await setup()
+  for (let i = 0; i < 200; i++) await members.ask(`s${i}@y.com`)
+  expect(await members.ask("late@y.com")).toBe("full")
+  expect(await members.ask("s0@y.com")).toBe("waiting")
+  expect(await members.requests()).toHaveLength(200)
+})

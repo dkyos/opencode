@@ -1,17 +1,24 @@
 # Builds the images and deploys the hub (deploy/setup.sh apply). Builds as hub-build@.
 #
-#   hub           the app, behind IAP                                       hub-run@
-#   hub-admin     the admins' pages, behind IAP                             hub-run@
+#   hub           the app                                                   hub-run@
+#   hub-admin     the admins' pages                                         hub-run@
 #   hub-service   for the cells, connect and Cloud Scheduler                hub-service-run@
-#   connect       where people connect their servers, behind IAP            connect-run@
+#   connect       where people connect their servers                        connect-run@
 #   connect-mcp   for the cells: calls the tools                            connect-run@
 #
-# hub-service and connect-mcp are open to the internet and check a key or token of each caller themselves: a cell's own
-# account may do nothing, not even call them. The cells are made by the hub, from the image `web` of the same build.
+# All are open to the internet and check each caller themselves: the first two and connect with a Google sign-in, each for
+# an OAuth client of its own, the others by a key or token. A cell's own account may do nothing, not even call them. The cells are made by the hub, from the image `web` of the same build.
 
 substitutions:
   _REGION: asia-northeast1
   _ADMIN_EMAILS: ""
+  # The ids of the OAuth clients of hub, hub-admin and connect
+  _APP_CLIENT: ""
+  _ADMIN_CLIENT: ""
+  _CONNECT_CLIENT: ""
+  # The addresses of the app and the admins' pages, when they have domains of their own
+  _APP_URL: ""
+  _ADMIN_URL: ""
   _VERTEX_LOCATION: global
   _DEFAULT_MODEL: google-vertex/auto
   _AUTO_MODELS: google-vertex/gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-4-neon
@@ -58,16 +65,20 @@ steps:
       - |
         at() { echo "https://$$1-$PROJECT_NUMBER.${_REGION}.run.app"; }
         image() { echo "${_REGION}-docker.pkg.dev/$PROJECT_ID/agent/$$1:$BUILD_ID"; }
-        audience() { echo "/projects/$PROJECT_NUMBER/locations/${_REGION}/services/$$1"; }
         put() {
           local name="$$1" image="$$2" account="$$3"
           shift 3
           gcloud run deploy "$$name" --image="$$(image "$$image")" --region=${_REGION} \
             --service-account="$$account@$PROJECT_ID.iam.gserviceaccount.com" --min-instances=0 --cpu=1 \
+            --no-iap --no-invoker-iam-check \
             --startup-probe=httpGet.path=/healthz,periodSeconds=1,timeoutSeconds=1,failureThreshold=30 "$$@"
         }
+        app="${_APP_URL}"
+        app="$${app:-$$(at hub)}"
+        admin="${_ADMIN_URL}"
+        admin="$${admin:-$$(at hub-admin)}"
         common="GOOGLE_CLOUD_PROJECT=$PROJECT_ID|REGION=${_REGION}|FIRESTORE_DATABASE=agent-hub|STATE_BUCKET=$PROJECT_ID-cells"
-        common="$$common|SERVICE_URL=$$(at hub-service)|CONNECT_URL=$$(at connect-mcp)|APP_URL=$$(at hub)|ADMIN_URL=$$(at hub-admin)"
+        common="$$common|SERVICE_URL=$$(at hub-service)|CONNECT_URL=$$(at connect-mcp)|APP_URL=$$app|ADMIN_URL=$$admin"
         cells="CELL_IMAGE=$$(image web)|CELL_ACCOUNT=cell-run@$PROJECT_ID.iam.gserviceaccount.com|CELL_CPU=${_CELL_CPU}|CELL_MEMORY=${_CELL_MEMORY}"
         relay='RELAY={"google-vertex":{"kind":"vertex","project":"$PROJECT_ID","location":"${_VERTEX_LOCATION}"}}'
         models="$$relay|MODELS=${_MODELS}|AUTO_MODELS=${_AUTO_MODELS}|DEFAULT_MODEL=${_DEFAULT_MODEL}"
@@ -75,17 +86,16 @@ steps:
         connect="CONNECT_KEY=connect--MASTER_KEY:latest,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest,HUB_PUBLIC_KEY=hub--PUBLIC_KEY:latest"
         connects="GOOGLE_CLOUD_PROJECT=$PROJECT_ID|FIRESTORE_DATABASE=connect|ADMIN_URL=$$(at connect)|HUB_URL=$$(at hub-service)"
 
-        put hub-service hub hub-service-run --no-invoker-iam-check --max-instances=1 --concurrency=1000 --memory=1Gi --timeout=3600 \
+        put hub-service hub hub-service-run --max-instances=1 --concurrency=1000 --memory=1Gi --timeout=3600 \
           --set-secrets="$$keys,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest" \
           --set-env-vars="^|^ROLE=service|$$common|$$models|WAKE_ACCOUNT=hub-wake@$PROJECT_ID.iam.gserviceaccount.com"
-        put connect-mcp connect connect-run --no-invoker-iam-check --max-instances=2 --memory=512Mi --timeout=1200 \
+        put connect-mcp connect connect-run --max-instances=2 --memory=512Mi --timeout=1200 \
           --set-secrets="$$connect" --set-env-vars="^|^ROLE=mcp|$$connects"
-        # Only IAP's own account may call these three (deploy/setup.sh).
-        put connect connect connect-run --no-allow-unauthenticated --iap --max-instances=2 --memory=512Mi --timeout=120 \
-          --set-secrets="$$connect" --set-env-vars="^|^ROLE=admin|$$connects|IAP_AUDIENCE=$$(audience connect)"
-        put hub-admin hub hub-run --no-allow-unauthenticated --iap --max-instances=1 --memory=512Mi --timeout=900 \
+        put connect connect connect-run --max-instances=2 --memory=512Mi --timeout=120 \
+          --set-secrets="$$connect" --set-env-vars="^|^ROLE=admin|$$connects|LOGIN_CLIENT_ID=${_CONNECT_CLIENT}"
+        put hub-admin hub hub-run --max-instances=1 --memory=512Mi --timeout=900 \
           --set-secrets="$$keys,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest" \
-          --set-env-vars="^|^ROLE=admin|$$common|$$cells|$$models|ADMIN_EMAILS=${_ADMIN_EMAILS}|IAP_AUDIENCE=$$(audience hub-admin)"
-        put hub hub hub-run --no-allow-unauthenticated --iap --max-instances=1 --concurrency=1000 --memory=1Gi --timeout=3600 \
+          --set-env-vars="^|^ROLE=admin|$$common|$$cells|$$models|ADMIN_EMAILS=${_ADMIN_EMAILS}|LOGIN_CLIENT_ID=${_ADMIN_CLIENT}"
+        put hub hub hub-run --max-instances=1 --concurrency=1000 --memory=1Gi --timeout=3600 \
           --set-secrets="$$keys" \
-          --set-env-vars="^|^ROLE=app|$$common|$$cells|$$models|IAP_AUDIENCE=$$(audience hub)"
+          --set-env-vars="^|^ROLE=app|$$common|$$cells|$$models|LOGIN_CLIENT_ID=${_APP_CLIENT}"

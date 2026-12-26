@@ -4,7 +4,7 @@
 # Usage:
 #   ./setup.sh plan     only shows what there would be, and every command; calls nothing (the default)
 #   ./setup.sh apply    does it, builds and deploys
-#   ./setup.sh access   the last part alone: sign-in, who gets through it, and the scheduler
+#   ./setup.sh access   the last part alone: the scheduler
 
 set -euo pipefail
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1 # a question nobody sees would stop it for good
@@ -18,12 +18,17 @@ MODE="${1:-plan}"
 
 R="${REGION:-asia-northeast1}"
 if [[ "${MODE}" == plan ]]; then
-  P="${PROJECT:-PROJECT}" ADMINS="${ADMIN_EMAILS:-ADMIN_EMAILS}" LET="${IAP_MEMBERS:-IAP_MEMBERS}" NUM="NUMBER"
+  P="${PROJECT:-PROJECT}" ADMINS="${ADMIN_EMAILS:-ADMIN_EMAILS}" NUM="NUMBER"
+  C1="${APP_CLIENT:-APP_CLIENT}" C2="${ADMIN_CLIENT:-ADMIN_CLIENT}" C3="${CONNECT_CLIENT:-CONNECT_CLIENT}"
 else
   # Never the project gcloud happens to be set to.
   P="${PROJECT:?PROJECT required (deploy/config.env)}"
   ADMINS="${ADMIN_EMAILS:?ADMIN_EMAILS required (deploy/config.env)}"
-  LET="${IAP_MEMBERS:?IAP_MEMBERS required (deploy/config.env)}"
+  C1="${APP_CLIENT:?APP_CLIENT required (deploy/config.env)}"
+  C2="${ADMIN_CLIENT:?ADMIN_CLIENT required (deploy/config.env)}"
+  C3="${CONNECT_CLIENT:?CONNECT_CLIENT required (deploy/config.env)}"
+  # What a page made by an agent gets out of Google for the app must not open the other two.
+  [[ "${C1}" != "${C2}" && "${C1}" != "${C3}" && "${C2}" != "${C3}" ]] || { echo "each service needs an OAuth client of its own"; exit 1; }
   NUM="$(gcloud projects describe "${P}" --format='value(projectNumber)')"
 fi
 sa() { echo "$1@${P}.iam.gserviceaccount.com"; }
@@ -44,7 +49,7 @@ if [[ "${MODE}" == plan ]]; then
 Project ${P}, region ${R}. Nothing is called or changed by this.
 
 What there will be:
-  Cloud Run      hub, hub-admin, connect      behind Google sign-in (IAP)
+  Cloud Run      hub, hub-admin, connect      open to the internet; they sign people in with Google
                  hub-service, connect-mcp     open to the internet; each caller shows a key or token of its own
                  cell-…                       one per person, made at their first sign-in; off while unused
   Firestore      databases agent-hub, connect sealed with keys in Secret Manager; protected against deletion
@@ -83,7 +88,7 @@ fi
 if [[ "${MODE}" != access ]]; then
   part "APIs"
   run gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-    secretmanager.googleapis.com firestore.googleapis.com storage.googleapis.com iap.googleapis.com \
+    secretmanager.googleapis.com firestore.googleapis.com storage.googleapis.com \
     aiplatform.googleapis.com cloudscheduler.googleapis.com cloudresourcemanager.googleapis.com --project="${P}"
 
   part "Accounts"
@@ -155,27 +160,8 @@ if [[ "${MODE}" != access ]]; then
 
   part "Build and deploy"
   run gcloud builds submit --config="${ROOT}/packages/agent-hub/deploy/cloudbuild.yaml" \
-    --substitutions="^;^_REGION=${R};_ADMIN_EMAILS=${ADMINS}" --project="${P}" "${ROOT}"
+    --substitutions="^;^_REGION=${R};_ADMIN_EMAILS=${ADMINS};_APP_CLIENT=${C1};_ADMIN_CLIENT=${C2};_CONNECT_CLIENT=${C3};_APP_URL=${APP_URL:-};_ADMIN_URL=${ADMIN_URL:-}" --project="${P}" "${ROOT}"
 fi
-
-part "Sign-in"
-run gcloud beta services identity create --service=iap.googleapis.com --project="${P}" --format=none
-# With a client of one's own; its secret goes from Secret Manager to IAP and is not written to a file.
-client() {
-  printf 'accessSettings:\n  oauthSettings:\n    clientId: %s\n    clientSecret: %s\n' "${OAUTH_CLIENT_ID}" \
-    "$(gcloud secrets versions access latest --secret=hub--OAUTH_SECRET --project="${P}")" |
-    gcloud iap settings set /dev/stdin --project="${P}" --resource-type=cloud-run --region="${R}" --service="$1" --format=none
-}
-for service in hub hub-admin connect; do
-  run gcloud run services add-iam-policy-binding "${service}" --region="${R}" --project="${P}" --format=none \
-    --member="serviceAccount:service-${NUM}@gcp-sa-iap.iam.gserviceaccount.com" --role=roles/run.invoker
-  [[ -z "${OAUTH_CLIENT_ID:-}" ]] || run client "${service}"
-  IFS=',' read -ra members <<<"${LET}"
-  for member in "${members[@]}"; do
-    run gcloud iap web add-iam-policy-binding --member="${member// /}" --role=roles/iap.httpsResourceAccessor \
-      --region="${R}" --resource-type=cloud-run --service="${service}" --project="${P}" --format=none
-  done
-done
 
 part "Scheduler"
 URL="https://hub-service-${NUM}.${R}.run.app"
@@ -186,5 +172,5 @@ run gcloud scheduler jobs "${verb}" http hub-tick --location="${R}" --project="$
   --oidc-service-account-email="$(sa hub-wake)" --oidc-token-audience="${URL}"
 
 part "Then"
-echo "  the app         https://hub-${NUM}.${R}.run.app"
-echo "  for admins      https://hub-admin-${NUM}.${R}.run.app"
+echo "  the app         ${APP_URL:-https://hub-${NUM}.${R}.run.app}"
+echo "  for admins      ${ADMIN_URL:-https://hub-admin-${NUM}.${R}.run.app}"

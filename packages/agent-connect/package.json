@@ -8,6 +8,7 @@
   "exports": {
     "./auth": "./src/auth.ts",
     "./page": "./src/page.ts",
+    "./signin": "./src/signin.ts",
     "./store": "./src/store.ts"
   },
   "scripts": {

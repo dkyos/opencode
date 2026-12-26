@@ -3,6 +3,9 @@ import { newestFirst, type Store } from "@opencode/agent-connect/store"
 
 export const ACTS = {
   "sign-in": "로그인",
+  "member.ask": "사용 신청",
+  "member.allow": "신청 허락",
+  "member.decline": "신청 거절",
   "member.add": "구성원 추가",
   "member.role": "역할 변경",
   "member.stop": "사용 중지",
