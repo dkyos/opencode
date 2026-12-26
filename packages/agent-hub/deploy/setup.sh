@@ -7,6 +7,7 @@
 #   ./setup.sh access   the last part alone: sign-in, who gets through it, and the scheduler
 
 set -euo pipefail
+export CLOUDSDK_CORE_DISABLE_PROMPTS=1 # a question nobody sees would stop it for good
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "${HERE}/../../.." && pwd)"
@@ -46,7 +47,7 @@ What there will be:
   Cloud Run      hub, hub-admin, connect      behind Google sign-in (IAP)
                  hub-service, connect-mcp     open to the internet; each caller shows a key or token of its own
                  cell-…                       one per person, made at their first sign-in; off while unused
-  Firestore      databases hub, connect       sealed with keys in Secret Manager; protected against deletion
+  Firestore      databases agent-hub, connect sealed with keys in Secret Manager; protected against deletion
   Cloud Storage  ${P}-cells                the state of the cells, with older versions
   Secrets        hub--SIGN_KEY, hub--PUBLIC_KEY, hub--STORE_KEY, hub--SERVICE_KEY, connect--MASTER_KEY
   Artifacts      repository agent
@@ -54,17 +55,17 @@ What there will be:
 
 Accounts and what they may do:
   hub-run          make, change, delete and call every Cloud Run service of the project, act as cell-run,
-                   database hub, the bucket, its secrets, read images
-  hub-service-run  call Cloud Run services, Vertex AI, database hub, the bucket, its secrets
+                   database agent-hub, the bucket, its secrets, read images
+  hub-service-run  call Cloud Run services, Vertex AI, database agent-hub, the bucket, its secrets
   connect-run      database connect, its secrets
   cell-run         nothing: the agents' shells can use it
   hub-wake         nothing; hub-service knows it
   hub-build        deploy Cloud Run services, act as hub-run, hub-service-run and connect-run, write images and logs
 
 Running cost at the list prices of Cloud Run in Tokyo (read 2026-12-26), before the free tier:
-  a cell that is on    \$0.079 an hour (1 vCPU, 2 GiB). It is on while a page of the app is open, and some minutes after
+  a cell that is on    \$0.079 an hour (1 vCPU, 2 GiB). It is on while somebody looks at the app or it works, and some minutes after
   for example          3 people, 2 hours on 20 days: \$9.50 a month;  30 people, 8 hours on 22 days: \$420 a month
-  hub, hub-service     \$0.095 an hour each (1 vCPU, 1 GiB) while a page is open or a model answers
+  hub, hub-service     \$0.095 an hour each (1 vCPU, 1 GiB) while somebody looks at the app or a model answers
   besides              models (all together \$500 a month at first, set on the admins' pages), builds, storage, network
 TEXT
 fi
@@ -83,13 +84,15 @@ if [[ "${MODE}" != access ]]; then
   part "APIs"
   run gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
     secretmanager.googleapis.com firestore.googleapis.com storage.googleapis.com iap.googleapis.com \
-    aiplatform.googleapis.com cloudscheduler.googleapis.com --project="${P}"
+    aiplatform.googleapis.com cloudscheduler.googleapis.com cloudresourcemanager.googleapis.com --project="${P}"
 
   part "Accounts"
   made=
   for name in hub-run hub-service-run connect-run cell-run hub-wake hub-build; do
     there gcloud iam service-accounts describe "$(sa "${name}")" && continue
-    run gcloud iam service-accounts create "${name}" --project="${P}" --format=none
+    # No more than five a minute are allowed in a project.
+    run gcloud iam service-accounts create "${name}" --project="${P}" --format=none ||
+      { sleep 65; run gcloud iam service-accounts create "${name}" --project="${P}" --format=none; }
     made=1
   done
   [[ "${MODE}" == plan || -z "${made}" ]] || sleep 10 # new accounts take a moment to show up
@@ -99,11 +102,11 @@ if [[ "${MODE}" != access ]]; then
     run gcloud artifacts repositories create agent --repository-format=docker --location="${R}" --project="${P}" --format=none
 
   part "Firestore"
-  for name in hub connect; do
+  for name in agent-hub connect; do
     there gcloud firestore databases describe --database="${name}" ||
       run gcloud firestore databases create --database="${name}" --location="${R}" --type=firestore-native --delete-protection --project="${P}" --format=none
   done
-  run gcloud firestore fields ttls update expires --collection-group=audit --enable-ttl --async --database=hub --project="${P}" --format=none
+  run gcloud firestore fields ttls update expires --collection-group=audit --enable-ttl --async --database=agent-hub --project="${P}" --format=none
   for collection in approvals log logins locks; do
     run gcloud firestore fields ttls update expires --collection-group="${collection}" --enable-ttl --async --database=connect --project="${P}" --format=none
   done
@@ -135,10 +138,10 @@ if [[ "${MODE}" != access ]]; then
   only() { echo "title=$1-database-only,expression=resource.name == \"projects/${P}/databases/$1\""; }
   grant hub-run "projects/${P}/roles/hubCells"
   grant hub-run roles/run.invoker
-  grant hub-run roles/datastore.user "$(only hub)"
+  grant hub-run roles/datastore.user "$(only agent-hub)"
   grant hub-service-run roles/run.invoker
   grant hub-service-run roles/aiplatform.user
-  grant hub-service-run roles/datastore.user "$(only hub)"
+  grant hub-service-run roles/datastore.user "$(only agent-hub)"
   grant connect-run roles/datastore.user "$(only connect)"
   grant hub-build roles/run.admin
   grant hub-build roles/logging.logWriter

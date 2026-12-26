@@ -66,7 +66,7 @@ steps:
             --service-account="$$account@$PROJECT_ID.iam.gserviceaccount.com" --min-instances=0 --cpu=1 \
             --startup-probe=httpGet.path=/healthz,periodSeconds=1,timeoutSeconds=1,failureThreshold=30 "$$@"
         }
-        common="GOOGLE_CLOUD_PROJECT=$PROJECT_ID|REGION=${_REGION}|FIRESTORE_DATABASE=hub|STATE_BUCKET=$PROJECT_ID-cells"
+        common="GOOGLE_CLOUD_PROJECT=$PROJECT_ID|REGION=${_REGION}|FIRESTORE_DATABASE=agent-hub|STATE_BUCKET=$PROJECT_ID-cells"
         common="$$common|SERVICE_URL=$$(at hub-service)|CONNECT_URL=$$(at connect-mcp)|APP_URL=$$(at hub)|ADMIN_URL=$$(at hub-admin)"
         cells="CELL_IMAGE=$$(image web)|CELL_ACCOUNT=cell-run@$PROJECT_ID.iam.gserviceaccount.com|CELL_CPU=${_CELL_CPU}|CELL_MEMORY=${_CELL_MEMORY}"
         relay='RELAY={"google-vertex":{"kind":"vertex","project":"$PROJECT_ID","location":"${_VERTEX_LOCATION}"}}'
