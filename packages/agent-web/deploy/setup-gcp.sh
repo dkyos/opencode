@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup BEFORE the first deploy (safe to re-run)
 #
-#   - runtime SA agent-run@ via gcp-infra/onboard-service.sh
+#   - runtime SA agent-run@, which app-deployer@ may deploy with
 #   - Vertex AI API + agent-run ← aiplatform.user (Gemini through ADC, no API key)
 #   - Artifact Registry repository "agent"
 #
@@ -15,13 +15,22 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 P="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
 R="${REGION:-asia-northeast1}"
-INFRA="${INFRA_DIR:-$HOME/github/1_dkyos/gcp-infra}"
+RUN_SA="agent-run@${P}.iam.gserviceaccount.com"
 [[ -n "${P}" ]] || { echo "✗ PROJECT required" >&2; exit 1; }
 
-PROJECT="${P}" "${INFRA}/onboard-service.sh" agent
+# Not through gcp-infra/onboard-service.sh: that grants appRuntime, which reads and writes the Firestore data of every
+# service in the project, and the agent's shell can use whatever this account may do.
+if ! gcloud iam service-accounts describe "${RUN_SA}" --project="${P}" >/dev/null 2>&1; then
+  gcloud iam service-accounts create agent-run --display-name="agent Cloud Run runtime" --project="${P}" --format=none
+  sleep 5 # the new account takes a moment to show up
+fi
+gcloud iam service-accounts add-iam-policy-binding "${RUN_SA}" \
+  --member="serviceAccount:app-deployer@${P}.iam.gserviceaccount.com" \
+  --role=roles/iam.serviceAccountUser --project="${P}" --format=none
+echo "✓ app-deployer → actAs agent-run"
 
 gcloud services enable aiplatform.googleapis.com --project="${P}"
-gcloud projects add-iam-policy-binding "${P}" --member="serviceAccount:agent-run@${P}.iam.gserviceaccount.com" \
+gcloud projects add-iam-policy-binding "${P}" --member="serviceAccount:${RUN_SA}" \
   --role=roles/aiplatform.user --condition=None --quiet --format=none
 echo "✓ agent-run ← aiplatform.user"
 
@@ -49,5 +58,5 @@ JSON
 gcloud storage buckets update "gs://${B}" --lifecycle-file="${LIFECYCLE}" --format=none
 rm -f "${LIFECYCLE}"
 gcloud storage buckets add-iam-policy-binding "gs://${B}" \
-  --member="serviceAccount:agent-run@${P}.iam.gserviceaccount.com" --role=roles/storage.objectUser --format=none
+  --member="serviceAccount:${RUN_SA}" --role=roles/storage.objectUser --format=none
 echo "✓ gs://${B} (versioned) ← agent-run objectUser"
