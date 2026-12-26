@@ -9,13 +9,14 @@
  * `app` and `admin` have addresses of their own because what a cell answers may be made by its agent.
  */
 import { agentCheck } from "@opencode/agent-connect/auth"
+import { env, envList, serve } from "@opencode/agent-connect/serve"
 import { googleSignIn } from "@opencode/agent-connect/signin"
 import { firestore, metadataToken, sealed } from "@opencode/agent-connect/store"
 import { createRemoteJWKSet } from "jose"
 import { createAdmin } from "./admin"
 import { createAudit } from "./audit"
 import { bucketObjects } from "./bucket"
-import { createCare } from "./care"
+import { createCare, forgetAt } from "./care"
 import { createFront } from "./front"
 import { identityTokens, runApi } from "./google"
 import { createKeys } from "./keys"
@@ -26,11 +27,6 @@ import { createService } from "./service"
 import { createUsage } from "./usage"
 import { createWakes } from "./wakes"
 
-const env = (name: string) => {
-  const value = process.env[name]?.trim()
-  if (!value) throw new Error(`${name} is required`)
-  return value
-}
 const role = env("ROLE")
 if (role !== "app" && role !== "admin" && role !== "service") throw new Error("ROLE must be app, admin or service")
 /** For tests: one server that stands for all of Google. Sign-in would believe it, so never on Cloud Run. */
@@ -51,33 +47,15 @@ const usage = createUsage(store)
 const audit = createAudit(store)
 
 function listen(handle: (req: Request) => Promise<Response>) {
-  const server = Bun.serve({
-    port: Number(process.env.PORT ?? 8080),
-    hostname: fake ? "127.0.0.1" : "0.0.0.0",
-    idleTimeout: 0,
-    maxRequestBodySize: 64 * 1024 * 1024,
-    fetch: (req) => {
-      if (new URL(req.url).pathname === "/healthz") return new Response("ok")
-      return handle(req).catch((err: Error) => {
-        console.error(err.stack ?? String(err))
-        return new Response("error", { status: 500 })
-      })
-    },
-  })
+  const server = serve(
+    { port: Number(process.env.PORT ?? 8080), hostname: fake ? "127.0.0.1" : "0.0.0.0", maxBody: 64 * 1024 * 1024 },
+    handle,
+  )
   process.on("SIGTERM", () => void Promise.race([server.stop(), Bun.sleep(8_000)]).then(() => process.exit(0)))
   console.log(`${role} listening on :${server.port}`)
 }
 
-/** Has the connection gateway delete what it has of a person. */
-async function forget(email: string) {
-  const res = await fetch(`${env("CONNECT_URL")}/people`, {
-    method: "DELETE",
-    headers: { authorization: `Bearer ${env("HUB_SERVICE_KEY")}`, "content-type": "application/json" },
-    body: JSON.stringify({ email }),
-    signal: AbortSignal.timeout(30_000),
-  })
-  if (!res.ok) throw new Error(`the connection gateway answered ${res.status}`)
-}
+const forget = (email: string) => forgetAt(env("CONNECT_URL"), env("HUB_SERVICE_KEY"), email)
 
 /** Anybody with a Google account; the hub's own list says who may use it. */
 const signIn = (url: string, days: number, note?: string) =>
@@ -110,12 +88,7 @@ if (role === "app") {
 }
 
 if (role === "admin") {
-  await members.recover(
-    env("ADMIN_EMAILS")
-      .split(",")
-      .map((email) => email.trim())
-      .filter(Boolean),
-  )
+  await members.recover(envList("ADMIN_EMAILS"))
   const made = cells()
   const care = createCare({
     members,

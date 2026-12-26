@@ -100,3 +100,14 @@ export function createCare(options: {
     },
   }
 }
+
+/** Has the connection gateway delete what it has of a person. */
+export async function forgetAt(url: string, key: string, email: string) {
+  const res = await fetch(`${url}/people`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ email }),
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (!res.ok) throw new Error(`the connection gateway answered ${res.status}`)
+}

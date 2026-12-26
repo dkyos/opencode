@@ -10,20 +10,12 @@ import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { agentCheck, hubChecks, userCheck, type Check } from "./auth"
+import { env, envList, serve } from "./serve"
 import { googleSignIn } from "./signin"
 import { createSides } from "./sides"
 import { firestore, metadataToken, sealed, sqlite } from "./store"
 
-const env = (name: string) => {
-  const value = process.env[name]?.trim()
-  if (!value) throw new Error(`${name} is required`)
-  return value
-}
-const emails = (name: string) =>
-  env(name)
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean)
+const emails = (name: string) => envList(name).map((item) => item.toLowerCase())
 
 const role = process.env.ROLE ?? ""
 const local = role === "local"
@@ -67,21 +59,8 @@ const agent = (): Check => {
 const sides = createSides({ store, local, origin: admin, shared: !hub })
 
 function listen(port: number, handle: (req: Request) => Promise<Response>) {
-  const server = Bun.serve({
-    port,
-    // Without a sign-in nobody else on the network may reach it.
-    hostname: local ? "127.0.0.1" : "0.0.0.0",
-    // A call may wait ten minutes for the user.
-    idleTimeout: 0,
-    maxRequestBodySize: 4 * 1024 * 1024,
-    fetch: (req) => {
-      if (new URL(req.url).pathname === "/healthz") return new Response("ok")
-      return handle(req).catch((err: Error) => {
-        console.error(err.stack ?? String(err))
-        return new Response("error", { status: 500 })
-      })
-    },
-  })
+  // Without a sign-in nobody else on the network may reach it.
+  const server = serve({ port, hostname: local ? "127.0.0.1" : "0.0.0.0", maxBody: 4 * 1024 * 1024 }, handle)
   process.on("SIGTERM", () => void server.stop().then(() => process.exit(0)))
 }
 if (role !== "mcp") listen(port, signIn ? signIn.wrap(sides.admin(user())) : sides.admin(user()))

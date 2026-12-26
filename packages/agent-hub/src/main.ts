@@ -9,13 +9,14 @@
  * The models are set as models.ts tells; Vertex is called with gcloud's application default credentials. On Cloud Run the hub
  * is cloud.ts.
  */
+import { serve } from "@opencode/agent-connect/serve"
 import { sealed, sqlite } from "@opencode/agent-connect/store"
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { createAdmin } from "./admin"
 import { createAudit } from "./audit"
-import { createCare } from "./care"
+import { createCare, forgetAt } from "./care"
 import { localCells } from "./cells"
 import { createFront, type Check } from "./front"
 import { createKeys, newKey } from "./keys"
@@ -110,34 +111,15 @@ async function links() {
   writeFileSync(join(data, "links.txt"), `${lines.join("\n")}\n`, { mode: 0o600 })
 }
 
-function listen(offset: number, handle: (req: Request) => Promise<Response>) {
-  Bun.serve({
-    port: port + offset,
-    hostname: "127.0.0.1",
-    idleTimeout: 0,
-    maxRequestBodySize: offset === 2 ? MAX_STATE : 128 * 1024 * 1024,
-    fetch: (req) =>
-      handle(req).catch((err: Error) => {
-        console.error(err.stack ?? String(err))
-        return new Response("error", { status: 500 })
-      }),
-  })
-}
+const listen = (offset: number, handle: (req: Request) => Promise<Response>) =>
+  serve({ port: port + offset, hostname: "127.0.0.1", maxBody: offset === 2 ? MAX_STATE : 128 * 1024 * 1024 }, handle)
 const care = createCare({
   members,
   cells,
   objects,
   audit,
   usage,
-  async forget(email) {
-    const res = await fetch(`${at(4)}/people`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ email }),
-      signal: AbortSignal.timeout(30_000),
-    })
-    if (!res.ok) throw new Error(`the connection gateway answered ${res.status}`)
-  },
+  forget: (email) => forgetAt(at(4), serviceKey, email),
 })
 const sweep = () => void care.sweep().catch((err: Error) => console.error(`sweep: ${err.message}`))
 setTimeout(sweep, 60_000)
