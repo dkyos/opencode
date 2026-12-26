@@ -20,6 +20,25 @@
     transform: none;
     visibility: visible;
   }
+  /* The menu and the chats scroll as one: a list of its own would have next to no height on a phone. */
+  .sidebar-body {
+    overscroll-behavior: contain;
+  }
+  .sidebar-body > .history {
+    flex: none;
+    overflow: visible;
+  }
+  /* Side by side, which leaves two rows more for the chats. */
+  .sidebar.drawer .sidebar-footer {
+    display: flex;
+  }
+  .sidebar-footer .new-chat {
+    flex: 1;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 4px;
+    white-space: nowrap;
+  }
   .history-title {
     padding: 10px 10px;
     font-size: 15px;

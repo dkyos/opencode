@@ -175,65 +175,67 @@ export function Sidebar(props: Props) {
         </button>
         {full ? <span className="brand">Agent</span> : null}
       </div>
-      <button className="new-chat" onClick={onNew} title="새 대화">
-        <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-          <circle cx="10" cy="10" r="8" fill="currentColor" />
-          <path d="M10 6v8M6 10h8" stroke="var(--bg)" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-        {full ? <span>새 대화</span> : null}
-      </button>
-      {full ? props.extra : null}
-      {full ? (
-        <>
-          <div className="search">
-            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
-              <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="대화 검색" aria-label="대화 검색" />
-          </div>
-          <nav className="history">
-            {found && searching ? (
-              <div className="found-list" aria-label="검색 결과">
-                {found.list.map((item) => (
-                  <button key={item.sessionID} className="found" onClick={() => onSelect(item.sessionID, item.messageID)}>
-                    <span className="found-title">{item.title || "새 대화"}</span>
-                    {item.messageID ? (
-                      <small>
-                        {item.before}
-                        <mark>{item.match}</mark>
-                        {item.after}
-                      </small>
-                    ) : null}
-                  </button>
-                ))}
-                {found.failed ? <div className="history-empty">검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.</div> : null}
-                {!found.failed && found.query === wanted && found.list.length === 0 ? (
-                  <div className="history-empty">검색 결과가 없습니다</div>
-                ) : null}
-              </div>
-            ) : null}
-            {(found && searching ? [] : groups).map(([label, items]) => (
-              <div key={label} className="history-group">
-                <div className="history-label">{label}</div>
-                {items.map((session) => (
-                  <Item
-                    key={session.id}
-                    session={session}
-                    active={session.id === current}
-                    onSelect={() => onSelect(session.id)}
-                    onDelete={() => props.onDelete(session.id)}
-                    onRename={(title) => props.onRename(session.id, title)}
-                    onExport={() => props.onExport(session.id, session.title ?? "")}
-                  />
-                ))}
-              </div>
-            ))}
-            {sessions.length === 0 ? <div className="history-empty">아직 대화가 없습니다</div> : null}
-            {sessions.length > 0 && shown.length === 0 && !searching ? <div className="history-empty">검색 결과가 없습니다</div> : null}
-          </nav>
-        </>
-      ) : null}
+      <div className="sidebar-body">
+        <button className="new-chat" onClick={onNew} title="새 대화">
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+            <circle cx="10" cy="10" r="8" fill="currentColor" />
+            <path d="M10 6v8M6 10h8" stroke="var(--bg)" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          {full ? <span>새 대화</span> : null}
+        </button>
+        {full ? props.extra : null}
+        {full ? (
+          <>
+            <div className="search">
+              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
+                <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="대화 검색" aria-label="대화 검색" />
+            </div>
+            <nav className="history">
+              {found && searching ? (
+                <div className="found-list" aria-label="검색 결과">
+                  {found.list.map((item) => (
+                    <button key={item.sessionID} className="found" onClick={() => onSelect(item.sessionID, item.messageID)}>
+                      <span className="found-title">{item.title || "새 대화"}</span>
+                      {item.messageID ? (
+                        <small>
+                          {item.before}
+                          <mark>{item.match}</mark>
+                          {item.after}
+                        </small>
+                      ) : null}
+                    </button>
+                  ))}
+                  {found.failed ? <div className="history-empty">검색하지 못했어요. 잠시 뒤 다시 시도해 주세요.</div> : null}
+                  {!found.failed && found.query === wanted && found.list.length === 0 ? (
+                    <div className="history-empty">검색 결과가 없습니다</div>
+                  ) : null}
+                </div>
+              ) : null}
+              {(found && searching ? [] : groups).map(([label, items]) => (
+                <div key={label} className="history-group">
+                  <div className="history-label">{label}</div>
+                  {items.map((session) => (
+                    <Item
+                      key={session.id}
+                      session={session}
+                      active={session.id === current}
+                      onSelect={() => onSelect(session.id)}
+                      onDelete={() => props.onDelete(session.id)}
+                      onRename={(title) => props.onRename(session.id, title)}
+                      onExport={() => props.onExport(session.id, session.title ?? "")}
+                    />
+                  ))}
+                </div>
+              ))}
+              {sessions.length === 0 ? <div className="history-empty">아직 대화가 없습니다</div> : null}
+              {sessions.length > 0 && shown.length === 0 && !searching ? <div className="history-empty">검색 결과가 없습니다</div> : null}
+            </nav>
+          </>
+        ) : null}
+      </div>
       {props.footer ? <div className="sidebar-footer">{full ? props.footer : null}</div> : null}
     </aside>
   )
