@@ -28,6 +28,19 @@
         "turbo": "2.10.2",
       },
     },
+    "packages/agent-connect": {
+      "name": "@opencode/agent-connect",
+      "version": "0.1.0",
+      "dependencies": {
+        "@modelcontextprotocol/client": "2.4.0",
+        "@modelcontextprotocol/server": "2.4.0",
+        "jose": "6.3.1",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/agent-web": {
       "name": "@opencode/agent-web",
       "version": "0.1.0",
@@ -1580,6 +1593,8 @@
     "@octokit/rest": ["@octokit/rest@22.0.0", "", { "dependencies": { "@octokit/core": "^7.0.2", "@octokit/plugin-paginate-rest": "^13.0.1", "@octokit/plugin-request-log": "^6.0.0", "@octokit/plugin-rest-endpoint-methods": "^16.0.0" } }, "sha512-z6tmTu9BTnw51jYGulxrlernpsQYXpui1RK21vmXn8yF5bp6iX16yfTtJYGK5Mh1qDkvDOmp2n8sRMcQmR8jiA=="],
 
     "@octokit/types": ["@octokit/types@14.1.0", "", { "dependencies": { "@octokit/openapi-types": "^25.1.0" } }, "sha512-1y6DgTy8Jomcpu33N+p5w58l6xyt55Ar2I91RPiIA0xCJBXyUAhXCcmZaDWSANiha7R9a6qJJ2CRomGPZ6f46g=="],
+
+    "@opencode/agent-connect": ["@opencode/agent-connect@workspace:packages/agent-connect"],
 
     "@opencode/agent-web": ["@opencode/agent-web@workspace:packages/agent-web"],
 

@@ -5,6 +5,7 @@ import { createProjects, PREFIX as PROJECTS } from "./server/projects"
 // Uses bun:sqlite, so the package scripts run Vite with `bun --bun`.
 import { OpenCode } from "@opencode/client"
 import { join } from "node:path"
+import { CONNECTIONS_FILE, createConnect } from "./server/connect"
 import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./server/connectors"
 import { AUTO_STEPS, createAutoSteps } from "./server/auto"
 import { createSearch, SEARCH } from "./server/search"
@@ -30,10 +31,11 @@ export default defineConfig({
         // The gateway's own APIs. The workspace is DEV_WORKSPACE (default: cwd).
         const projects = createProjects(process.env.DEV_WORKSPACE ?? process.cwd())
         const directory = encodeURIComponent(process.env.DEV_WORKSPACE ?? process.cwd())
-        const connectors = createConnectors({
-          file: join(dataDir(), CONNECTORS_FILE),
-          client: OpenCode.make({ baseUrl: target, headers: { authorization, "x-opencode-directory": directory } }),
-        })
+        const client = OpenCode.make({ baseUrl: target, headers: { authorization, "x-opencode-directory": directory } })
+        const connect = process.env.CONNECT_URL?.trim()
+        const connectors = connect
+          ? createConnect({ url: connect, file: join(dataDir(), CONNECTIONS_FILE), client }).handle
+          : createConnectors({ file: join(dataDir(), CONNECTORS_FILE), client })
         for (const [prefix, handler] of [[CONNECTORS, connectors], [PROJECTS, projects], [SEARCH, createSearch(dataDir())], [AUTO_STEPS, createAutoSteps(dataDir())], [STYLES, createStyles(dataDir())]] as const)
           server.middlewares.use(prefix, async (req, res) => {
             const chunks: Buffer[] = []

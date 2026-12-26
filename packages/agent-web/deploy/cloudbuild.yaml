@@ -12,6 +12,8 @@ substitutions:
   _RUN_SA: agent-run
   # Comma-separated Google accounts allowed past the gateway. Passed by run.sh from deploy/config.env.
   _ADMIN_EMAILS: ""
+  # The connection gateway (packages/agent-connect); empty: connectors are kept in this app.
+  _CONNECT_URL: ""
   # Gemini on Vertex AI through the runtime SA's ADC (no API key), same as the other services.
   _VERTEX_LOCATION: global
   # Chosen for speed and price (2026-12-24: 4-8 s a question that needs tools, against 30 s for gemini-3.8-flash).
@@ -69,5 +71,5 @@ steps:
       - --memory=2Gi
       - --timeout=3600
       - --concurrency=80
-      - --set-env-vars=^;^ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE};GOOGLE_CLOUD_PROJECT=$PROJECT_ID;GOOGLE_VERTEX_LOCATION=${_VERTEX_LOCATION};DEFAULT_MODEL=${_DEFAULT_MODEL};MODELS=${_MODELS};STATE_BUCKET=${PROJECT_ID}-agent-state
+      - --set-env-vars=^;^ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/${_SERVICE};GOOGLE_CLOUD_PROJECT=$PROJECT_ID;GOOGLE_VERTEX_LOCATION=${_VERTEX_LOCATION};DEFAULT_MODEL=${_DEFAULT_MODEL};MODELS=${_MODELS};STATE_BUCKET=${PROJECT_ID}-agent-state;CONNECT_URL=${_CONNECT_URL}
       # Other providers: add a secret per key, e.g. --set-secrets=ANTHROPIC_API_KEY=agent--ANTHROPIC_API_KEY:latest

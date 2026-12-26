@@ -41,7 +41,7 @@ case "${cmd}" in
     : "${ADMIN_EMAILS:?ADMIN_EMAILS required (deploy/config.env)}"
     P="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
     cd "${ROOT}" && exec gcloud builds submit --config=packages/agent-web/deploy/cloudbuild.yaml \
-      --substitutions="^;^_ADMIN_EMAILS=${ADMIN_EMAILS};_REGION=${REGION:-asia-northeast1}" --project="${P}" .
+      --substitutions="^;^_ADMIN_EMAILS=${ADMIN_EMAILS};_REGION=${REGION:-asia-northeast1};_CONNECT_URL=${AGENT_CONNECT_URL:-}" --project="${P}" .
     ;;
   cli)
     case "$(uname -s)-$(uname -m)" in
@@ -59,7 +59,7 @@ case "${cmd}" in
     mv -f "${lib}/agent.new" "${lib}/agent"
     # The same plugin as the web app. Coding tasks run long, so no step limit here and a larger budget.
     (cd "${HERE}" && bun build plugin/index.ts --target=bun --outfile="${lib}/plugin/index.js" >/dev/null)
-    (unset DEFAULT_MODEL; AGENT_STEPS="${AGENT_CLI_STEPS:-0}" AGENT_BUDGET_USD="${AGENT_CLI_BUDGET_USD:-5}" \
+    (unset DEFAULT_MODEL CONNECT_URL; AGENT_STEPS="${AGENT_CLI_STEPS:-0}" AGENT_BUDGET_USD="${AGENT_CLI_BUDGET_USD:-5}" \
       bun "${HERE}/server/loop.ts" "${lib}/plugin") > "${lib}/config.json"
     project="${PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
     cat > "${bin}/agent" <<SH

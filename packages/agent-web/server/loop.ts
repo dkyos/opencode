@@ -5,9 +5,12 @@
  * AUTO_MODELS ("provider/fast,balanced,strong") are the models Auto picks from (plugin/auto); empty leaves Auto out. Auto
  * itself, "provider/auto", is an alias of the fast one that the plugin sends elsewhere.
  *
+ * With CONNECT_URL the connection gateway asks before a write, so opencode does not ask a second time.
+ *
  * `bun server/loop.ts [plugin]` prints it for ./run.sh server and cli. The CLI, which names its plugin, has no reply styles.
  */
 import { resolve } from "node:path"
+import { IDENTITY, tokenCommand } from "./connect"
 import { dataDir } from "./state"
 import { createStyles, styleFile } from "./styles"
 
@@ -31,16 +34,31 @@ export function loopConfig(plugin: string, env: Record<string, string | undefine
   const steps = positive(env.AGENT_STEPS, 30)
   const auto = autoModels(env)
   const agents = ["build", "general", "explore"]
+  const connect = env.CONNECT_URL?.trim()
   return {
-    permissions: ASK.map((action) => ({ action, resource: "*", effect: "ask" })),
-    // Without this an "always" would answer every later call.
-    policies: ASK.map((action) => ({ action: "experimental.tool.auto", resource: `${action}:*`, effect: "deny" })),
+    ...(connect
+      ? { identities: { [IDENTITY]: { type: "command", name: "연결 게이트웨이", command: tokenCommand(connect) } } }
+      : {
+          permissions: ASK.map((action) => ({ action, resource: "*", effect: "ask" })),
+          // Without this an "always" would answer every later call.
+          policies: ASK.map((action) => ({
+            action: "experimental.tool.auto",
+            resource: `${action}:*`,
+            effect: "deny",
+          })),
+        }),
     ...(steps ? { agents: Object.fromEntries(agents.map((id) => [id, { steps: Math.ceil(steps) }])) } : {}),
-    ...(auto ? { providers: { [auto.provider]: { models: { auto: { modelID: auto.models[0], name: "Auto" } } } } } : {}),
+    ...(auto
+      ? { providers: { [auto.provider]: { models: { auto: { modelID: auto.models[0], name: "Auto" } } } } }
+      : {}),
     plugins: [
       {
         package: resolve(plugin),
-        options: { budget: positive(env.AGENT_BUDGET_USD, 1), ...(auto ? { auto } : {}) },
+        options: {
+          budget: positive(env.AGENT_BUDGET_USD, 1),
+          ...(auto ? { auto } : {}),
+          ...(connect ? { connect } : {}),
+        },
       },
     ],
   }

@@ -62,6 +62,14 @@ test("a mistyped setting keeps the limits, 0 turns them off", () => {
   })
 })
 
+test("with a connection gateway opencode signs its calls and leaves the asking to it", () => {
+  const config = loopConfig("/p", { AGENT_STEPS: "0", AUTO_MODELS: "", CONNECT_URL: "https://connect.example.com" })
+  expect(config).toEqual({
+    identities: { connect: expect.objectContaining({ type: "command" }) },
+    plugins: [{ package: "/p", options: { budget: 1, connect: "https://connect.example.com" } }],
+  })
+})
+
 test("a step cut off by a restart is no error once the reply went on", () => {
   const cut = { error: { type: "aborted", message: "Step interrupted" } } as SessionMessageAssistant
   const done = {} as SessionMessageAssistant

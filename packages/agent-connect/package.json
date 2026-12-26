@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opencode/agent-connect",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Connection gateway for agent-web: holds the tokens, grades the tools and asks the user before a write",
+  "scripts": {
+    "dev": "bun run src/main.ts",
+    "test": "bun test --only-failures",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

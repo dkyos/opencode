@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # One-time setup AFTER the first deploy (safe to re-run)
 #
-#   - IAP on Cloud Run "agent", reusing the OAuth client of another IAP service (OAUTH_SERVICE)
+#   - IAP on the Cloud Run service (default "agent"), reusing the OAuth client of another IAP service (OAUTH_SERVICE)
 #   - IAP service agent → run.invoker, admin user → iap.httpsResourceAccessor
 #   - <SUBDOMAIN>.<ROOT_DOMAIN> mapping + CNAME via gcp-infra/map-domain.sh
 #
-# Usage: ./packages/agent-web/deploy/setup-iap-domain.sh
+# Usage: ./packages/agent-web/deploy/setup-iap-domain.sh [service subdomain]
 
 set -euo pipefail
 
@@ -15,7 +15,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 P="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
 R="${REGION:-asia-northeast1}"
-S=agent
+S="${1:-agent}"
 ADMIN="${ADMIN_EMAILS:-}"
 [[ -n "${ADMIN}" ]] || { echo "✗ ADMIN_EMAILS required (deploy/config.env)" >&2; exit 1; }
 INFRA="${INFRA_DIR:-$HOME/github/1_dkyos/gcp-infra}"
@@ -48,4 +48,4 @@ for a in "${admins[@]}"; do
   echo "✓ ${a// /} → iap.httpsResourceAccessor"
 done
 
-PROJECT="${P}" "${INFRA}/map-domain.sh" "${S}" "${SUBDOMAIN:-agent}" "${R}"
+PROJECT="${P}" "${INFRA}/map-domain.sh" "${S}" "${2:-${SUBDOMAIN:-agent}}" "${R}"

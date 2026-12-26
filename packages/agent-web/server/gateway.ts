@@ -16,6 +16,7 @@ import { autoModels, loopConfig, WEB_CONFIG } from "./loop"
 import { RATE, createRate } from "./rate"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { AUTO_STEPS, createAutoSteps } from "./auto"
+import { CONNECTIONS_FILE, createConnect } from "./connect"
 import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./connectors"
 import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
@@ -59,6 +60,8 @@ const MODELS = (process.env.MODELS ?? "")
   .map((item) => item.trim())
   .filter(Boolean)
 
+// The connection gateway (packages/agent-connect); without it connectors are kept here.
+const CONNECT_URL = process.env.CONNECT_URL?.trim()
 const auto = autoModels()
 const AUTO = auto ? auto.models.map((id) => `${auto.provider}/${id}`) : []
 const rate = createRate()
@@ -167,14 +170,14 @@ async function serve() {
     file: join(State.dataDir(), "agent-push.json"),
     client: OpenCode.make({ baseUrl: upstream, headers: { authorization } }),
   })
+  const client = OpenCode.make({ baseUrl: upstream, headers: { authorization, ...DIRECTORY } })
   services = {
     projects: createProjects(WORKSPACE),
     search: createSearch(State.dataDir()),
     auto: createAutoSteps(State.dataDir()),
-    connectors: createConnectors({
-      file: join(State.dataDir(), CONNECTORS_FILE),
-      client: OpenCode.make({ baseUrl: upstream, headers: { authorization, ...DIRECTORY } }),
-    }),
+    connectors: CONNECT_URL
+      ? createConnect({ url: CONNECT_URL, file: join(State.dataDir(), CONNECTIONS_FILE), client }).handle
+      : createConnectors({ file: join(State.dataDir(), CONNECTORS_FILE), client }),
     push,
     styles,
   }

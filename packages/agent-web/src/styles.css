@@ -1271,6 +1271,14 @@ button:disabled {
 .btn.danger {
   color: var(--danger);
 }
+.connector-form a.btn {
+  display: inline-grid;
+  place-items: center;
+  text-decoration: none;
+}
+.modal-actions + .connector-form {
+  margin-top: 24px;
+}
 .connector-form h3 {
   font-size: 14px;
   margin: 0 0 8px;

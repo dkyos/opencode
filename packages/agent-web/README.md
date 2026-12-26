@@ -155,6 +155,11 @@ rate at once and reads opencode's prices again.
 
 ## Connectors
 
+With `CONNECT_URL` they are kept in the [connection gateway](../agent-connect/README.md), out of the agent's reach:
+`server/connect.ts` asks it for the connections every 30 s, opencode calls them with the service account's ID token, and
+Settings → 커넥터 links to it and deletes the tokens left here. Writes are then approved there instead of in the chat.
+What follows is without it.
+
 Settings → 커넥터 adds remote MCP servers for every project (`server/connectors.ts`, `plugin/connectors.ts`). They are kept in
 `agent-connectors.json` in opencode's data directory, so they are part of the saved state.
 

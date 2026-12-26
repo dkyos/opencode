@@ -1,0 +1,71 @@
+# Build the image and deploy both services (run.sh deploy). Build as app-deployer@, runtime as connect-run@.
+#
+#   connect       the user's pages, behind IAP; checks the IAP header against ADMIN_EMAILS again
+#   connect-mcp   tool calls; only agent-run@ may invoke it (deploy/setup-services.sh)
+
+substitutions:
+  _REGION: asia-northeast1
+  _REPO: connect
+  _ADMIN_EMAILS: ""
+  # Where the user opens the pages, e.g. https://connect.example.com
+  _ADMIN_URL: ""
+
+serviceAccount: projects/$PROJECT_ID/serviceAccounts/app-deployer@$PROJECT_ID.iam.gserviceaccount.com
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+timeout: 1200s
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    env: ['DOCKER_BUILDKIT=1']
+    args: ['build', '-f', 'packages/agent-connect/deploy/Dockerfile', '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/gateway:$BUILD_ID', '.']
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/gateway:$BUILD_ID']
+
+  - id: deploy-admin
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - connect
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/gateway:$BUILD_ID
+      - --region=${_REGION}
+      - --service-account=connect-run@$PROJECT_ID.iam.gserviceaccount.com
+      - --no-allow-unauthenticated
+      - --min-instances=0
+      - --max-instances=2
+      - --cpu=1
+      - --memory=512Mi
+      - --timeout=120
+      - --startup-probe=httpGet.path=/healthz,periodSeconds=1,timeoutSeconds=1,failureThreshold=30
+      - --set-secrets=CONNECT_KEY=connect--MASTER_KEY:latest
+      - --set-env-vars=^;^ROLE=admin;GOOGLE_CLOUD_PROJECT=$PROJECT_ID;FIRESTORE_DATABASE=connect;ADMIN_URL=${_ADMIN_URL};ADMIN_EMAILS=${_ADMIN_EMAILS};IAP_AUDIENCE=/projects/$PROJECT_NUMBER/locations/${_REGION}/services/connect
+
+  - id: deploy-mcp
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - connect-mcp
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/gateway:$BUILD_ID
+      - --region=${_REGION}
+      - --service-account=connect-run@$PROJECT_ID.iam.gserviceaccount.com
+      # PLATFORM_AUTH=1 relies on this: Cloud Run checks the caller's token and passes it on without its signature.
+      - --no-allow-unauthenticated
+      - --min-instances=0
+      - --max-instances=2
+      - --cpu=1
+      - --memory=512Mi
+      # A call may wait 10 minutes for the user and then run for 5.
+      - --timeout=1200
+      - --startup-probe=httpGet.path=/healthz,periodSeconds=1,timeoutSeconds=1,failureThreshold=30
+      - --set-secrets=CONNECT_KEY=connect--MASTER_KEY:latest
+      - --set-env-vars=^;^ROLE=mcp;GOOGLE_CLOUD_PROJECT=$PROJECT_ID;FIRESTORE_DATABASE=connect;ADMIN_URL=${_ADMIN_URL};AGENT_EMAILS=agent-run@$PROJECT_ID.iam.gserviceaccount.com;MCP_AUDIENCE=https://connect-mcp-$PROJECT_NUMBER.${_REGION}.run.app;PLATFORM_AUTH=1

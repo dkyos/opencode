@@ -1,17 +1,23 @@
-/** Gives opencode the connectors the user added in the app (server/connectors.ts), in every project, as they change. */
+/**
+ * Gives opencode the connectors the user added in the app (server/connectors.ts), or with a connection gateway that one's
+ * connections and no others (server/connect.ts), in every project, as they change.
+ */
 import type { Plugin } from "@opencode/plugin"
 import { unwatchFile, watchFile } from "node:fs"
 import { join } from "node:path"
+import { CONNECTIONS_FILE, readConnections, serversOf } from "../server/connect"
 import { CONNECTORS_FILE, readConnectors } from "../server/connectors"
 import { dataDir } from "../server/state"
 
 export async function setupConnectors(ctx: Parameters<Plugin.Plugin["setup"]>[0]) {
-  const file = join(dataDir(), CONNECTORS_FILE)
+  const gateway = typeof ctx.options.connect === "string" ? ctx.options.connect : undefined
+  const file = join(dataDir(), gateway ? CONNECTIONS_FILE : CONNECTORS_FILE)
+  const load = () => (gateway ? serversOf(gateway, readConnections(file)) : readConnectors(file))
   const warn = (err: unknown) => console.error(`agent-web.connectors: ${err instanceof Error ? err.message : err}`)
-  let servers: ReturnType<typeof readConnectors> = {}
+  let servers: ReturnType<typeof load> = {}
   const read = () => {
     try {
-      servers = readConnectors(file)
+      servers = load()
     } catch (err) {
       warn(err)
     }

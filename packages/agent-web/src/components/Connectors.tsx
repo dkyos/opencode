@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import type { Gateway } from "../../server/connect"
 import type { Connector } from "../../server/connectors"
 import { errorText, onEvent, onReconnect } from "../api"
 
@@ -28,13 +29,16 @@ async function call<T>(path: string, body?: object): Promise<T> {
 /** Remote MCP servers the agent can use as tools, in every project. Local (command) servers are left to the config file. */
 export function ConnectorSettings() {
   const [servers, setServers] = useState<Connector[]>()
+  const [gateway, setGateway] = useState<Gateway["gateway"]>()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState(EMPTY)
 
   const load = useCallback(async () => {
     try {
-      setServers((await call<{ connectors: Connector[] }>("")).connectors)
+      const found = await call<{ connectors: Connector[] } & Partial<Gateway>>("")
+      setServers(found.connectors)
+      setGateway(found.gateway)
     } catch (err) {
       setError(errorText(err))
     }
@@ -106,7 +110,7 @@ export function ConnectorSettings() {
                 {server.title && server.title !== server.name ? `${server.name} · ` : ""}
                 {STATUS[server.status]}
                 {server.error ? ` · ${server.error}` : ""}
-                {server.saved ? "" : " · 설정 파일에서 관리"}
+                {server.saved || gateway ? "" : " · 설정 파일에서 관리"}
               </small>
             </span>
             {server.saved ? (
@@ -138,37 +142,81 @@ export function ConnectorSettings() {
           </li>
         ))}
       </ul>
-      <form
-        className="connector-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!valid) return
-          void run(async () => {
-            await call("", form)
-            setForm(EMPTY)
-          })
-        }}
-      >
-        <h3>원격 MCP 서버 추가</h3>
-        {field("name", "이름", "예: notion")}
-        {field("url", "URL", "https://example.com/mcp")}
-        <details>
-          <summary>인증 직접 설정 (선택)</summary>
-          <p className="modal-note">
-            보통은 비워 두세요. 로그인이 필요한 서버면 추가한 뒤 로그인 버튼이 나와요. 클라이언트 ID를 직접 발급받는
-            서버라면 이 주소를 리디렉션 URI로 등록하세요: <code>{window.location.origin + API}/callback</code>
-          </p>
-          {field("token", "고정 토큰", "Bearer 토큰을 쓰는 서버만", true)}
-          {field("clientID", "OAuth 클라이언트 ID", "")}
-          {field("clientSecret", "OAuth 클라이언트 보안 비밀", "", true)}
-          {field("scope", "OAuth 범위 (scope)", "")}
-        </details>
-        <div className="modal-actions">
-          <button className="btn primary" disabled={!valid || busy}>
-            추가
-          </button>
-        </div>
-      </form>
+      {gateway ? (
+        <GatewayNote gateway={gateway} busy={busy} forget={() => void run(() => call("/forget", {}))} />
+      ) : (
+        <form
+          className="connector-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!valid) return
+            void run(async () => {
+              await call("", form)
+              setForm(EMPTY)
+            })
+          }}
+        >
+          <h3>원격 MCP 서버 추가</h3>
+          {field("name", "이름", "예: notion")}
+          {field("url", "URL", "https://example.com/mcp")}
+          <details>
+            <summary>인증 직접 설정 (선택)</summary>
+            <p className="modal-note">
+              보통은 비워 두세요. 로그인이 필요한 서버면 추가한 뒤 로그인 버튼이 나와요. 클라이언트 ID를 직접 발급받는
+              서버라면 이 주소를 리디렉션 URI로 등록하세요: <code>{window.location.origin + API}/callback</code>
+            </p>
+            {field("token", "고정 토큰", "Bearer 토큰을 쓰는 서버만", true)}
+            {field("clientID", "OAuth 클라이언트 ID", "")}
+            {field("clientSecret", "OAuth 클라이언트 보안 비밀", "", true)}
+            {field("scope", "OAuth 범위 (scope)", "")}
+          </details>
+          <div className="modal-actions">
+            <button className="btn primary" disabled={!valid || busy}>
+              추가
+            </button>
+          </div>
+        </form>
+      )}
     </div>
+  )
+}
+
+/** Connections are added, graded and removed at the gateway, which this app cannot do for the user. */
+function GatewayNote({ gateway, busy, forget }: { gateway: Gateway["gateway"]; busy: boolean; forget: () => void }) {
+  return (
+    <>
+      {gateway.error ? <div className="error-box">연결 게이트웨이에 연결하지 못했어요: {gateway.error}</div> : null}
+      <p className="modal-note">
+        연결 추가, 도구 등급, 승인은 연결 게이트웨이에서 해요. 토큰은 그곳에만 있고 에이전트는 볼 수 없어요. 바뀐 내용은
+        30초 안에 여기에 나타나요.
+      </p>
+      {gateway.admin ? (
+        <div className="modal-actions connector-form">
+          <a className="btn primary" href={gateway.admin} target="_blank" rel="noopener noreferrer">
+            연결 게이트웨이 열기
+          </a>
+        </div>
+      ) : null}
+      {gateway.left.length ? (
+        <div className="connector-form">
+          <h3>이전 커넥터의 토큰이 남아 있어요</h3>
+          <p className="modal-note">
+            {gateway.left.join(", ")}: 이제 쓰지 않아요. 연결 게이트웨이에 다시 추가한 뒤 지우고, 각 서비스에서 예전
+            권한도 취소하세요. 상태 백업에는 최대 30일 남아요.
+          </p>
+          <div className="modal-actions">
+            <button
+              className="btn ghost danger"
+              disabled={busy}
+              onClick={() => {
+                if (confirm("이전 커넥터와 저장된 토큰을 모두 지울까요?")) forget()
+              }}
+            >
+              이전 토큰 지우기
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
   )
 }

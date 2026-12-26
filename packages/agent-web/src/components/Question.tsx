@@ -13,6 +13,14 @@ export function QuestionCard({ form, directory }: { form: FormInfo; directory?: 
   const [error, setError] = useState<string>()
   const { shown, answer, complete } = answerOf(form.fields, drafts, opened)
 
+  // A server that only wants the user to go to an address, such as the connection gateway for an approval. It learns the
+  // outcome there, so going there is the answer; one with an elicitation ID tells by itself when it is done.
+  const visit =
+    form.metadata?.kind === "mcp-elicitation" &&
+    form.metadata.elicitationID === undefined &&
+    form.fields.length === 1 &&
+    form.fields[0]!.type === "external"
+
   // A connected MCP server's question belongs to a folder instead of a session.
   const options =
     form.sessionID === "global" && directory
@@ -39,20 +47,30 @@ export function QuestionCard({ form, directory }: { form: FormInfo; directory?: 
         if (complete) void settle(() => client.session.form.reply({ sessionID: form.sessionID, formID: form.id, answer }, options))
       }}
     >
-      <div className="permission-title">{titles[form.title] ?? form.title}</div>
+      <div className="permission-title">{visit ? "확인이 필요해요" : (titles[form.title] ?? form.title)}</div>
       {shown.map((field) =>
         field.type === "external" ? (
           <div key={field.key} className="question-field">
-            <p>{field.description ?? field.title}</p>
+            <p>{visit ? String(form.metadata?.message ?? "") : (field.description ?? field.title)}</p>
             {/^https?:\/\//.test(field.url) ? (
               <a
                 className="btn ghost question-link"
                 href={field.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => setOpened(new Set(opened).add(field.key))}
+                onClick={() => {
+                  setOpened(new Set(opened).add(field.key))
+                  if (visit)
+                    void settle(() =>
+                      client.session.form.reply(
+                        { sessionID: form.sessionID, formID: form.id, answer: { [field.key]: true } },
+                        options,
+                      ),
+                    )
+                }}
               >
-                {new URL(field.url).hostname} 열기
+                {new URL(field.url).hostname}
+                {visit ? "에서 확인하기" : " 열기"}
               </a>
             ) : null}
           </div>
@@ -75,9 +93,11 @@ export function QuestionCard({ form, directory }: { form: FormInfo; directory?: 
         >
           건너뛰기
         </button>
-        <button type="submit" className="btn primary" disabled={pending || !complete}>
-          답변 보내기
-        </button>
+        {visit ? null : (
+          <button type="submit" className="btn primary" disabled={pending || !complete}>
+            답변 보내기
+          </button>
+        )}
       </div>
     </form>
   )
