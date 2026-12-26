@@ -41,7 +41,7 @@ case "${cmd}" in
     : "${ADMIN_EMAILS:?ADMIN_EMAILS required (deploy/config.env)}"
     P="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
     cd "${ROOT}" && exec gcloud builds submit --config=packages/agent-web/deploy/cloudbuild.yaml \
-      --substitutions="^;^_ADMIN_EMAILS=${ADMIN_EMAILS};_REGION=${REGION:-asia-northeast1};_CONNECT_URL=${AGENT_CONNECT_URL:-}" --project="${P}" .
+      --substitutions="^;^_WAKE_HOURS=${WAKE_HOURS:-};_ADMIN_EMAILS=${ADMIN_EMAILS};_REGION=${REGION:-asia-northeast1};_CONNECT_URL=${AGENT_CONNECT_URL:-}" --project="${P}" .
     ;;
   cli)
     case "$(uname -s)-$(uname -m)" in

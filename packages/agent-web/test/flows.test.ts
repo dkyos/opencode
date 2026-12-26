@@ -127,6 +127,16 @@ test("a schedule starts a run once, and never for the time before it was set", a
   expect((await call()).runs).toMatchObject([{ scheduled: true }])
 })
 
+test("a wake waits for what it started", async () => {
+  const { flows, call } = setup(() => "x")
+  await call("", "POST", { name: "a", steps: steps("agent"), schedule: { days: [0, 1, 2, 3, 4, 5, 6], time: "09:00" } })
+  await flows.work(5000)
+  expect((await call()).runs).toHaveLength(0)
+  flows.tick(Date.now() + 24 * 60 * 60_000)
+  await flows.work(5000)
+  expect((await call()).runs[0]?.state).toBe("done")
+})
+
 test("schedules follow the time zone", () => {
   const friday = Date.UTC(2026, 11, 25, 0, 30) // 09:30 in Seoul
   expect(lastDue({ days: [5], time: "09:00" }, "Asia/Seoul", friday)).toBe(Date.UTC(2026, 11, 25, 0, 0))

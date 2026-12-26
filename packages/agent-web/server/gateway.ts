@@ -186,6 +186,7 @@ async function serve() {
     notify: push.notify,
     limit: Number(process.env.FLOWS_DAILY_USD) || undefined,
     zone: process.env.AGENT_TIMEZONE,
+    wakes: process.env.WAKE_HOURS,
   })
   services = {
     projects: createProjects(WORKSPACE),
@@ -240,7 +241,11 @@ void (taken ? rehearse() : serve()).catch(fail)
 // ── auth ────────────────────────────────────────────────────────────────────
 const IAP_JWKS = createRemoteJWKSet(new URL("https://www.gstatic.com/iap/verify/public_key-jwk"))
 
-async function allowed(req: Request): Promise<boolean> {
+/** Cloud Scheduler's account, which may only wake the app (deploy/setup-wake.sh). */
+const WAKE_EMAIL = process.env.WAKE_EMAIL?.trim().toLowerCase()
+const WAKE = "/agent-api/wake"
+
+async function allowed(req: Request, url: URL): Promise<boolean> {
   if (AUTH_DISABLED) return true
   const assertion = req.headers.get("x-goog-iap-jwt-assertion")
   if (!assertion) return false
@@ -251,6 +256,7 @@ async function allowed(req: Request): Promise<boolean> {
       algorithms: ["ES256"],
     })
     const email = typeof payload.email === "string" ? payload.email.toLowerCase() : ""
+    if (url.pathname === WAKE) return req.method === "POST" && Boolean(WAKE_EMAIL) && email === WAKE_EMAIL
     return ADMIN_EMAILS.includes(email)
   } catch (err) {
     console.warn("IAP JWT verification failed:", (err as Error).message)
@@ -331,9 +337,16 @@ Bun.serve({
   async fetch(req) {
     const url = new URL(req.url)
     if (url.pathname === "/healthz") return new Response(ready || standby ? "ok" : "starting", { status: ready || standby ? 200 : 503 })
-    if (!(await allowed(req))) return new Response("Forbidden", { status: 403 })
+    if (!(await allowed(req, url))) return new Response("Forbidden", { status: 403 })
     if (standby && !stopping) await takeOver()
     const p = url.pathname
+    if (p === WAKE) {
+      for (let i = 0; i < 120 && !ready && !stopping; i++) await Bun.sleep(1000)
+      if (!ready || !services) return new Response("starting", { status: 503 })
+      // Open until the runs are over, so that Cloud Run keeps the instance. The job waits 30 minutes at most.
+      await services.flows.work(25 * 60_000)
+      return new Response("ok")
+    }
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
     if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, auto: AUTO, workspace: resolve(WORKSPACE), saving: State.saving() })
     if (p.startsWith("/agent-api/") && (!ready || !services))

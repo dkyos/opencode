@@ -14,6 +14,7 @@
  * A run is a chat of its own, so it can be read and continued. Its state is saved before each step, and sessions and
  * prompts have ids made from the run: after a restart the step is asked for again under the same id, which opencode takes
  * once. A schedule starts runs only while the app is up; one that was missed starts when it comes up, for a day.
+ * Cloud Scheduler wakes the app at set hours for them (deploy/setup-wake.sh).
  */
 import { ClientError, type OpenCodeClient } from "@opencode/client"
 import { randomBytes } from "node:crypto"
@@ -71,7 +72,7 @@ export type Run = {
   ended?: number
   note?: string
 }
-export type Flows = { flows: Flow[]; runs: Run[]; spent: number; limit: number; zone: string }
+export type Flows = { flows: Flow[]; runs: Run[]; spent: number; limit: number; zone: string; wakes: number[] }
 
 /** Tools that change nothing and reach nobody but the search. Anything else is refused, whatever it is called. */
 const READS = [
@@ -149,12 +150,15 @@ export function createFlows(options: {
   connections?: () => string[]
   notify?: (message: { session?: string; body: string }) => Promise<unknown>
   zone?: string
+  /** The hours at which something wakes the app, such as "8,9,18". */
+  wakes?: string
   /** Dollars a day over all runs, so that what runs by itself has an end. */
   limit?: number
 }) {
   const { client, data, directory } = options
   const zone = options.zone ?? "Asia/Seoul"
   const limit = options.limit ?? 2
+  const wakes = (options.wakes ?? "").split(",").flatMap((hour) => (/^\s*\d{1,2}\s*$/.test(hour) ? [Number(hour)] : []))
   const file = join(data, "agent-flows.json")
   mkdirSync(data, { recursive: true })
   type Saved = { flows: Flow[]; runs: Run[] }
@@ -390,6 +394,12 @@ export function createFlows(options: {
       setInterval(tick, 30_000).unref()
     },
     tick,
+    /** Starts what is due and waits until nothing runs, or until `most` milliseconds are over. */
+    async work(most: number) {
+      tick()
+      const until = Date.now() + most
+      while (active.size && !closing && Date.now() < until) await Bun.sleep(Math.min(1000, most))
+    },
     /** Before opencode stops: what is running goes on after the next start. */
     close: () => void (closing = true),
     /** Whether a chat is a run's, which tells about itself. */
@@ -397,7 +407,7 @@ export function createFlows(options: {
     handle: (req: Request, url: URL) =>
       route(req, url).then(
         () =>
-          Response.json({ flows: state.flows, runs: state.runs.toReversed(), spent: spent(), limit, zone } satisfies Flows, {
+          Response.json({ flows: state.flows, runs: state.runs.toReversed(), spent: spent(), limit, zone, wakes } satisfies Flows, {
             headers: { "cache-control": "no-store" },
           }),
         (err: Error) => {

@@ -88,8 +88,9 @@ export function FlowPage() {
           </button>
         </header>
         <p className="modal-note">
-          반복하는 일을 정해진 순서로 맡겨요. 승인하기 전에는 읽기만 해요. 예약은 앱이 켜져 있을 때 실행되고, 놓친 예약은
-          하루 안에 앱을 열면 실행돼요.
+          반복하는 일을 정해진 순서로 맡겨요. 승인하기 전에는 읽기만 해요. 예약은 앱이 켜져 있을 때 제시간에 실행돼요. 꺼져
+          있으면 {data?.wakes.length ? `매일 ${data.wakes.map((hour) => `${hour}시`).join(", ")}에 깨어나거나 ` : ""}앱을 열 때, 하루 안에
+          실행돼요.
           {data ? ` 오늘 쓴 비용 $${data.spent.toFixed(2)} / $${data.limit}` : ""}
         </p>
         {error ? <div className="error-box">{error}</div> : null}

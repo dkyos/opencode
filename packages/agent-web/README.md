@@ -105,8 +105,10 @@ opencode watches it, so a change counts from the next model step. The CLI has no
 | 실행 | the agent with its usual tools, only right after 승인 |
 
 - A run is a chat of its own (`ses_flow_…`). After a restart it goes on with the step it was at.
-- A schedule starts runs only while the app is up. With min-instances 0 a missed one starts when the app is next opened, within
-  a day.
+- A schedule starts runs only while the app is up. `deploy/setup-wake.sh` has Cloud Scheduler wake it at `WAKE_HOURS`; what came
+  due in between starts then, or when the app is opened, within a day. Each wake is billed for the runs and up to 15 idle
+  minutes, so put schedules on those hours instead of waking often. The job's account can call `/agent-api/wake` and nothing
+  else, and that only starts flows the user scheduled.
 - All runs of a day together may cost `FLOWS_DAILY_USD` (2); it is checked between steps, and each step has the budget per
   request besides. The day and the schedules follow `AGENT_TIMEZONE` (Asia/Seoul).
 - The agent can suggest a flow in a chat (`suggest_flow`). It cannot run until the user looked at it and saved it.
