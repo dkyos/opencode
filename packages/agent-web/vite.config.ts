@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./server/connectors"
 import { AUTO_STEPS, createAutoSteps } from "./server/auto"
 import { createSearch, SEARCH } from "./server/search"
+import { createStyles, STYLES } from "./server/styles"
 import { dataDir } from "./server/state"
 
 // Dev: the browser talks to Vite, which forwards API calls to a local `opencode serve`
@@ -33,7 +34,7 @@ export default defineConfig({
           file: join(dataDir(), CONNECTORS_FILE),
           client: OpenCode.make({ baseUrl: target, headers: { authorization, "x-opencode-directory": directory } }),
         })
-        for (const [prefix, handler] of [[CONNECTORS, connectors], [PROJECTS, projects], [SEARCH, createSearch(dataDir())], [AUTO_STEPS, createAutoSteps(dataDir())]] as const)
+        for (const [prefix, handler] of [[CONNECTORS, connectors], [PROJECTS, projects], [SEARCH, createSearch(dataDir())], [AUTO_STEPS, createAutoSteps(dataDir())], [STYLES, createStyles(dataDir())]] as const)
           server.middlewares.use(prefix, async (req, res) => {
             const chunks: Buffer[] = []
             for await (const chunk of req) chunks.push(chunk as Buffer)

@@ -19,6 +19,7 @@ import { AUTO_STEPS, createAutoSteps } from "./auto"
 import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./connectors"
 import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
+import { createStyles, styleFile, STYLES } from "./styles"
 import { OpenCode } from "@opencode/client"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { existsSync, mkdtempSync, statSync } from "node:fs"
@@ -78,48 +79,10 @@ const configContent =
     // Without a choice opencode asks for one in a form, which this UI does not show: the search then waits a minute
     // and is cancelled. "random" is what the form's "Allow" picks; the user switches search off per chat.
     websearch: { provider: "random" },
+    // Written by styles.ts: how replies are to be written, and what the chat can draw.
+    instructions: [styleFile(State.dataDir())],
     ...loopConfig(process.env.PLUGIN_DIR ?? join(import.meta.dir, "..", "plugin")),
   })
-await writeGlobalInstructions()
-
-/**
- * Global AGENTS.md, read by every session: the reply language (AGENT_LANGUAGE, default Korean) and style. A file without the
- * marker line was written by someone else and is left alone.
- */
-async function writeGlobalInstructions() {
-  const language = process.env.AGENT_LANGUAGE ?? "Korean"
-  const configHome = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "/tmp", ".config")
-  const target = join(configHome, "opencode", "AGENTS.md")
-  const marker = "<!-- written by agent-web gateway -->"
-  const file = Bun.file(target)
-  if ((await file.exists()) && !(await file.text()).includes(marker)) return
-  await Bun.write(
-    target,
-    [
-      marker,
-      ...(language
-        ? [
-            `Reply to the user in ${language}, whatever language the files, tools or web pages you read are in, unless the user asks for another language.`,
-          ]
-        : []),
-      "Keep code, identifiers, commands and file paths as they are.",
-      "",
-      "Write chat replies the way a good messenger assistant does:",
-      "- Start with the answer in one or two sentences. No preamble, and do not restate the question or repeat yourself.",
-      "- Keep it short: a simple question gets a few sentences, others at most about five short bullets (Markdown \"- \" lists). Go longer only when the user asks for detail or the task needs it, and offer more in one closing line when there is more worth knowing.",
-      "- Sound warm and natural. In Korean use the polite 해요 style.",
-      "- Use a few fitting emoji, at the start of the answer or of a bullet: usually one to four per reply. None in code, files, commits or documents you write.",
-      "- Bold only the key words. Use headings only in long replies, and no horizontal rules.",
-      "- Do not narrate the tools you use.",
-      "- The chat draws LaTeX math ($...$ inline, $$...$$ on its own line) and ```mermaid code blocks. Use them only when a formula or a diagram explains better than words.",
-      "- It also draws charts from a ```chart code block holding one JSON object. Use one when three or more numbers are compared or change over time, and say in a sentence what it shows instead of listing the same numbers again. Only real numbers: never invent data for a chart. Put the block at the top level, not inside a list.",
-      '  {"type":"bar","title":"월별 매출","unit":"만원","labels":["1월","2월","3월"],"series":[{"name":"2025","data":[120,135,150]},{"name":"2026","data":[140,null,171]}]}',
-      '  type: "line" or "area" over time, "bar" to compare ("stacked":true for parts, "horizontal":true for rankings), "pie" for shares of one whole (at most 6), "scatter" with "xLabel", "yLabel" and points as [x,y] in "data". One unit per chart, at most 8 series.',
-      "",
-    ].join("\n"),
-  )
-}
-
 let child: Bun.Subprocess | undefined
 let stopping = false
 function startServer(env: Record<string, string> = {}, cwd = WORKSPACE) {
@@ -190,13 +153,14 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-let services: { projects: Handler; search: Handler; auto: Handler; connectors: Handler; push: ReturnType<typeof createPush> } | undefined
+let services: { projects: Handler; search: Handler; auto: Handler; connectors: Handler; styles: Handler; push: ReturnType<typeof createPush> } | undefined
 type Handler = (req: Request, url: URL) => Response | Promise<Response>
 
 /** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
 async function serve() {
   await State.restore(WORKSPACE)
   await State.claim().catch((err) => console.error(String(err)))
+  const styles = createStyles(State.dataDir())
   startServer()
   const push = createPush({
     file: join(State.dataDir(), "agent-push.json"),
@@ -211,6 +175,7 @@ async function serve() {
       client: OpenCode.make({ baseUrl: upstream, headers: { authorization, ...DIRECTORY } }),
     }),
     push,
+    styles,
   }
   await waitForUpstream()
   const models = await waitForModels()
@@ -357,6 +322,10 @@ Bun.serve({
     if (p === CONNECTORS || p.startsWith(`${CONNECTORS}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.connectors(req, url)
+    }
+    if (p === STYLES || p.startsWith(`${STYLES}/`)) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return services!.styles(req, url)
     }
     if (p === RATE) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })

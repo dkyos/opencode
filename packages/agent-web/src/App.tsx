@@ -25,13 +25,14 @@ import { Queue } from "./components/Queue"
 import { writeTerms, type Terms } from "../plugin/terms"
 import { GoalBar, GoalTerms } from "./components/GoalBar"
 import { sendGoal, useGoal } from "./goal"
+import { StylePage } from "./components/Styles"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment, type Unsent } from "./components/Composer"
 import { isGoalStart, MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
-/** #/s/<session>, #/projects, #/p/<project>, or the new-chat screen. */
-type Route = { session?: string; projects?: boolean; project?: string }
+/** #/s/<session>, #/projects, #/p/<project>, #/styles, or the new-chat screen. */
+type Route = { session?: string; projects?: boolean; project?: string; styles?: boolean }
 
 function readRoute(): Route {
   const hash = window.location.hash
@@ -40,6 +41,7 @@ function readRoute(): Route {
   const project = hash.match(/^#\/p\/([^/?#]+)/)
   if (project) return { project: decodeURIComponent(project[1]) }
   if (hash.startsWith("#/projects")) return { projects: true }
+  if (hash.startsWith("#/styles")) return { styles: true }
   return {}
 }
 
@@ -532,6 +534,7 @@ export function App() {
         onRename={(id, title) => void rename(id, title)}
         onExport={(id, title) => void exportSession(id, title).catch((err) => setError(errorText(err)))}
         extra={
+          <>
           <button
             className={`new-chat secondary${route.projects || route.project ? " active" : ""}`}
             onClick={() => {
@@ -545,6 +548,20 @@ export function App() {
             </svg>
             <span>프로젝트</span>
           </button>
+          <button
+            className={`new-chat secondary${route.styles ? " active" : ""}`}
+            onClick={() => {
+              window.location.hash = "#/styles"
+              if (mobile) setSidebar(false)
+            }}
+            title="답변 스타일"
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+              <path d="M12.8 4.2l3 3L7.5 15.5l-3.7.7.7-3.7zM11 6l3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+            </svg>
+            <span>답변 스타일</span>
+          </button>
+          </>
         }
         footer={
           <button
@@ -608,6 +625,8 @@ export function App() {
                 ? pageProject.name
                 : route.projects
                   ? "프로젝트"
+                  : route.styles
+                    ? "답변 스타일"
                   : mobile
                     ? "Agent"
                     : ""}
@@ -663,7 +682,9 @@ export function App() {
             저장된 대화를 불러오지 못해 지금은 아무것도 저장되지 않아요. 새 대화를 시작하기 전에 서버를 다시 시작해 주세요.
           </div>
         ) : null}
-        {route.projects ? (
+        {route.styles ? (
+          <StylePage />
+        ) : route.projects ? (
           <ProjectList
             projects={projects}
             onOpen={(id) => goProject(id)}

@@ -1,5 +1,5 @@
 /**
- * Charts in replies: a ```chart block holds JSON like the example server/gateway.ts gives the model. Chart.js' shape
+ * Charts in replies: a ```chart block holds JSON like the example server/styles.ts gives the model. Chart.js' shape
  * ({data: {labels, datasets}}) is read too, since models know it by heart and fall back to it.
  */
 export type Series = { name: string; values: (number | null)[] }

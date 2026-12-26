@@ -5,9 +5,11 @@
  * AUTO_MODELS ("provider/fast,balanced,strong") are the models Auto picks from (plugin/auto); empty leaves Auto out. Auto
  * itself, "provider/auto", is an alias of the fast one that the plugin sends elsewhere.
  *
- * `bun server/loop.ts [plugin]` prints it for ./run.sh server and cli.
+ * `bun server/loop.ts [plugin]` prints it for ./run.sh server and cli. The CLI, which names its plugin, has no reply styles.
  */
 import { resolve } from "node:path"
+import { dataDir } from "./state"
+import { createStyles, styleFile } from "./styles"
 
 export const AUTO_MODELS = "google-vertex/gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-4-neon"
 
@@ -51,5 +53,13 @@ function positive(value: string | undefined, fallback: number) {
 
 if (import.meta.main) {
   const model = process.env.DEFAULT_MODEL
-  console.log(JSON.stringify({ ...(model ? { model } : {}), ...loopConfig(process.argv[2] ?? resolve(import.meta.dir, "../plugin")) }))
+  const plugin = process.argv[2]
+  if (!plugin) createStyles(dataDir())
+  console.log(
+    JSON.stringify({
+      ...(model ? { model } : {}),
+      ...(plugin ? {} : { instructions: [styleFile(dataDir())] }),
+      ...loopConfig(plugin ?? resolve(import.meta.dir, "../plugin")),
+    }),
+  )
 }

@@ -81,9 +81,17 @@ push services see. iPhones offer notifications only to the app added to the Home
 ## Charts in replies
 
 A ```` ```chart ```` block with JSON is drawn as a chart: bar, line, area, pie or scatter, with a tooltip, its numbers as a
-table, and copying for spreadsheets. The gateway's instructions (`server/gateway.ts`) tell the model the format,
+table, and copying for spreadsheets. The instructions in `server/styles.ts` tell the model the format,
 `src/chart.ts` reads it (Chart.js' shape too), and `src/components/Chart.tsx` draws it. What is no valid chart stays a code
 block, and more than eight series show as a table. The CLI's model is not told, since a terminal draws none.
+
+## Reply styles
+
+답변 스타일 in the sidebar manages the prompts that say how replies are written: some come with the app, others are the user's
+own, and one is in use in every chat. They are kept in `agent-styles.json` in opencode's data directory, so they are part of
+the saved state. `server/styles.ts` writes the one in use to `agent-style.md` next to it, together with the reply language
+(`AGENT_LANGUAGE`, default Korean) and what the chat can draw. opencode's config names that file under `instructions` and
+opencode watches it, so a change counts from the next model step. The CLI has no reply styles.
 
 ## Agent loop
 
