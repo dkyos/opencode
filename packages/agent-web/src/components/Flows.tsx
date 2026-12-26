@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from "react"
 import type { Flow, Flows, Run, Schedule, Step } from "../../server/flows"
-import { agentApi } from "../agentApi"
+import { agentApi, recount } from "../agentApi"
 import { errorText } from "../api"
+import { plain } from "../plain"
+import { Markdown } from "./Markdown"
 
 export const DAYS = ["일", "월", "화", "수", "목", "금", "토"]
 const STEPS: Record<Step["type"], { name: string; help: string; hint: string }> = {
-  agent: { name: "에이전트", help: "읽기만 하며 자료를 모으고 결과를 써요", hint: "예: 이번 주 위키에서 바뀐 내용을 요약해 줘" },
-  check: { name: "검사", help: "다른 에이전트가 바로 앞 결과를 확인해요. 통과할 때까지 두 번 더 고쳐요", hint: "예: 모든 수치에 출처가 있다" },
+  agent: { name: "에이전트", help: "자료를 읽고 결과를 써요", hint: "예: 이번 주 위키에서 바뀐 내용을 요약해 줘" },
+  check: { name: "검사", help: "다른 에이전트가 앞 단계의 결과를 확인해요", hint: "예: 모든 수치에 출처가 있다" },
   approve: { name: "승인", help: "내가 확인할 때까지 기다려요", hint: "" },
-  write: { name: "실행", help: "승인한 내용대로 쓰기 도구를 써요", hint: "예: 승인된 요약을 위키 ‘주간 보고’에 올려 줘" },
+  write: { name: "실행", help: "승인한 내용을 그대로 옮겨 써요", hint: "예: 승인된 요약을 위키 ‘주간 보고’에 올려 줘" },
 }
 const STATES: Record<Run["state"], string> = { running: "진행 중", waiting: "승인 대기", done: "완료", failed: "실패", stopped: "멈춤" }
 const DOTS: Record<Run["state"], string> = { running: "running", waiting: "running", done: "completed", failed: "error", stopped: "" }
@@ -80,22 +82,22 @@ export function FlowPage() {
   // The work of agents is on their own page.
   const runs = data?.runs.filter((item) => !item.duty) ?? []
   const waiting = runs.filter((item) => item.state === "waiting")
+  useEffect(recount, [waiting.length])
   return (
     <section className="page">
       <div className="page-inner">
         <header className="page-head">
-          <h1>업무</h1>
+          <h1>반복 업무</h1>
           <button className="btn primary" disabled={!data} onClick={() => setDraft(EMPTY)}>
             + 새 업무
           </button>
         </header>
-        <p className="modal-note">
-          반복하는 일을 정해진 순서로 맡겨요. 승인하기 전에는 읽기만 해요. 예약은 앱이 켜져 있을 때 제시간에 실행돼요. 꺼져
-          있으면 {data?.wakes.length ? `매일 ${data.wakes.map((hour) => `${hour}시`).join(", ")}에 깨어나거나 ` : ""}앱을 열 때, 하루 안에
-          실행돼요.
-          {data ? ` 오늘 쓴 비용 $${data.spent.toFixed(2)} / $${data.limit}` : ""}
+        <p className="page-lead">
+          늘 같은 순서로 하는 일이에요. 쓰기 전에는 항상 승인을 받아요.
+          {data ? <span className="page-cost">오늘 ${data.spent.toFixed(2)} 사용 · 한도 ${data.limit}</span> : null}
         </p>
         {error ? <div className="error-box">{error}</div> : null}
+        {waiting.length ? <h2 className="flow-head">확인할 일 {waiting.length}개</h2> : null}
         {waiting.map((item) => (
           <WaitCard key={item.id} run={item} busy={busy} onDecide={(body) => void run(`/runs/${item.id}`, "POST", body)} />
         ))}
@@ -107,9 +109,6 @@ export function FlowPage() {
               busy={busy || Boolean(data.runs.some((item) => item.flow === flow.id && !item.ended))}
               onRun={() => void run(`/${flow.id}/run`, "POST", {})}
               onEdit={() => setDraft(flow)}
-              onDelete={() => {
-                if (confirm(`'${flow.name}' 업무를 삭제할까요? 실행 기록은 남아요.`)) void run(`/${flow.id}`, "DELETE")
-              }}
             />
           ))}
         </div>
@@ -163,6 +162,16 @@ export function FlowPage() {
       {draft ? (
         <FlowDialog
           initial={draft}
+          wakes={data?.wakes ?? []}
+          onDelete={
+            data?.flows.some((flow) => flow.id === draft.id)
+              ? () => {
+                  if (!confirm(`'${draft.name}' 업무를 삭제할까요? 실행 기록은 남아요.`)) return
+                  void run(`/${draft.id}`, "DELETE")
+                  setDraft(undefined)
+                }
+              : undefined
+          }
           onSaved={(next) => {
             setData(next)
             setDraft(undefined)
@@ -175,47 +184,84 @@ export function FlowPage() {
 }
 
 /** A result that waits: approve it, say what to change, or refuse it. */
-export function WaitCard({ run, busy, onDecide }: {
+export function WaitCard({ run, from, busy, onDecide }: {
   run: Pick<Run, "name" | "session" | "output" | "steps" | "step">
+  /** The agent that asks. */
+  from?: string
   busy: boolean
   onDecide: (body: { action: "approve" | "revise" | "stop"; text?: string }) => void
 }) {
   const [text, setText] = useState("")
+  const [mode, setMode] = useState<"revise" | "stop">()
+  const [all, setAll] = useState(false)
+  const next = run.steps[run.step + 1]?.text
   return (
-    <article className="project-card style-card flow-wait">
-      <header>
-        <span className="project-name">{run.name}: 승인할까요?</span>
-      </header>
-      <div className="flow-output">{run.output}</div>
-      <p className="modal-note">승인하면: {run.steps[run.step + 1]?.text ?? "여기서 끝나요"}</p>
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={2}
-        maxLength={2000}
-        placeholder="고칠 점이나 거절하는 이유 (승인할 때는 비워 두세요)"
-        aria-label={`${run.name}: 고칠 점`}
-      />
-      <footer>
-        <a className="btn ghost question-link" href={`#/s/${run.session}`}>
-          대화 보기
+    <article className="ask">
+      <p className="ask-from">승인 요청{from ? ` · ${from}` : ""}</p>
+      <h3>{plain(run.name)}</h3>
+      <p className="ask-next">
+        <strong>승인하면</strong> {next ? plain(next) : "여기서 끝나요."}
+      </p>
+      <div className={`ask-output${all ? "" : " cut"}`}>
+        <Markdown text={run.output} />
+      </div>
+      <div className="ask-links">
+        <button className="link" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "접기" : "전체 보기"}
+        </button>
+        <a className="link" href={`#/s/${run.session}`}>
+          작업한 대화 보기
         </a>
-        <span className="spacer" />
-        <button className="btn ghost" disabled={busy} onClick={() => onDecide({ action: "stop", text })}>
-          거절
-        </button>
-        <button className="btn ghost" disabled={busy || !text.trim()} onClick={() => onDecide({ action: "revise", text })}>
-          수정 요청
-        </button>
-        <button className="btn primary" disabled={busy || Boolean(text.trim())} onClick={() => onDecide({ action: "approve" })}>
-          승인
-        </button>
-      </footer>
+      </div>
+      {mode ? (
+        <form
+          className="ask-reply"
+          onSubmit={(e) => {
+            e.preventDefault()
+            onDecide({ action: mode, text })
+          }}
+        >
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={3}
+            maxLength={2000}
+            autoFocus
+            placeholder={mode === "revise" ? "어떻게 고칠까요?" : "거절하는 이유를 적으면 다음에 반영해요 (선택)"}
+            aria-label={mode === "revise" ? "고칠 점" : "거절하는 이유"}
+          />
+          <div className="ask-actions">
+            <button type="button" className="btn ghost" onClick={() => setMode(undefined)}>
+              취소
+            </button>
+            <button className="btn primary" disabled={busy || (mode === "revise" && !text.trim())}>
+              {mode === "revise" ? "수정 요청 보내기" : "거절하기"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="ask-actions">
+          <button className="btn ghost" disabled={busy} onClick={() => setMode("stop")}>
+            거절
+          </button>
+          <button className="btn ghost" disabled={busy} onClick={() => setMode("revise")}>
+            수정 요청
+          </button>
+          <button className="btn primary" disabled={busy} onClick={() => onDecide({ action: "approve" })}>
+            승인
+          </button>
+        </div>
+      )}
     </article>
   )
 }
 
-export function ScheduleField({ schedule, onChange }: { schedule: Schedule | null; onChange: (schedule: Schedule | null) => void }) {
+export function ScheduleField({ schedule, wakes, onChange }: {
+  schedule: Schedule | null
+  /** Hours at which the app wakes by itself. */
+  wakes: number[]
+  onChange: (schedule: Schedule | null) => void
+}) {
   return (
     <>
       <label className="flow-check">
@@ -244,24 +290,28 @@ export function ScheduleField({ schedule, onChange }: { schedule: Schedule | nul
             )
           })}
           <input type="time" required value={schedule.time} aria-label="시각" onChange={(e) => onChange({ ...schedule, time: e.target.value })} />
+          <small className="field-hint">
+            {wakes.length
+              ? `${wakes.map((hour) => `${hour}시`).join(", ")}로 맞추면 제시간에 시작해요. 다른 시각은 늦게 시작할 수 있어요.`
+              : "앱이 꺼져 있으면 다음에 앱을 열 때 시작해요."}
+          </small>
         </div>
       ) : null}
     </>
   )
 }
 
-function FlowCard({ flow, busy, onRun, onEdit, onDelete }: {
+function FlowCard({ flow, busy, onRun, onEdit }: {
   flow: Flow
   busy: boolean
   onRun: () => void
   onEdit: () => void
-  onDelete: () => void
 }) {
   return (
     <article className={`project-card style-card${flow.draft ? " on" : ""}`}>
       <header>
         <span className="project-name">{flow.name}</span>
-        <small>{flow.draft ? "에이전트의 제안" : `버전 ${flow.version}`}</small>
+        {flow.draft ? <small>에이전트의 제안</small> : null}
       </header>
       <p className="style-prompt">{flow.steps.map((step) => STEPS[step.type].name).join(" → ")}</p>
       <p className="modal-note">
@@ -271,9 +321,6 @@ function FlowCard({ flow, busy, onRun, onEdit, onDelete }: {
       <footer>
         <button className={`btn ${flow.draft ? "primary" : "ghost"}`} onClick={onEdit}>
           {flow.draft ? "확인하기" : "편집"}
-        </button>
-        <button className="btn ghost danger" disabled={busy} onClick={onDelete}>
-          삭제
         </button>
         <span className="spacer" />
         {flow.draft ? null : (
@@ -290,7 +337,13 @@ function FlowCard({ flow, busy, onRun, onEdit, onDelete }: {
 const allowed = (before?: Step["type"]): Step["type"][] =>
   !before ? ["agent"] : ["agent", ...(before === "agent" ? ["check" as const] : []), ...(before === "approve" ? ["write" as const] : ["approve" as const])]
 
-function FlowDialog({ initial, onSaved, onClose }: { initial: Draft; onSaved: (flows: Flows) => void; onClose: () => void }) {
+function FlowDialog({ initial, wakes, onSaved, onDelete, onClose }: {
+  initial: Draft
+  wakes: number[]
+  onSaved: (flows: Flows) => void
+  onDelete?: () => void
+  onClose: () => void
+}) {
   const [draft, setDraft] = useState<Draft>(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -377,7 +430,7 @@ function FlowDialog({ initial, onSaved, onClose }: { initial: Draft; onSaved: (f
             ))}
           </div>
         ) : null}
-        <ScheduleField schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
+        <ScheduleField wakes={wakes} schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
         <label className="flow-check">
           <input type="checkbox" checked={draft.quiet} onChange={(e) => setDraft({ ...draft, quiet: e.target.checked })} />
           알릴 것이 있을 때만 알림 보내기
@@ -403,6 +456,11 @@ function FlowDialog({ initial, onSaved, onClose }: { initial: Draft; onSaved: (f
         ) : null}
         {error ? <div className="error-box">{error}</div> : null}
         <div className="modal-actions">
+          {onDelete ? (
+            <button type="button" className="btn ghost danger" onClick={onDelete}>
+              삭제
+            </button>
+          ) : null}
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={close}>
             취소

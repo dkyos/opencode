@@ -25,7 +25,7 @@ export async function setupSuggest(ctx: Parameters<Plugin.Plugin["setup"]>[0]) {
     editor.add({
       name: "suggest_flow",
       description: [
-        "Suggest a flow (업무): recurring work as fixed steps, for when the user wants to repeat or schedule something. The user reviews, schedules and starts it on the 업무 page.",
+        "Suggest a flow (반복 업무): recurring work as fixed steps, for when the user wants to repeat or schedule something. The user reviews, schedules and starts it on the 반복 업무 page.",
         'Steps: "agent" (you, only reading: files, web search, connected reads), "check" (another session judges the result of the agent step right before it against a criterion), "approve" (the user agrees; no text), "write" (you, carrying out what was approved; only right after "approve").',
         "Start with an agent step. Use as few steps as work: often one. A step sees the steps before it, but not this chat, so give it everything it needs.",
       ].join("\n"),
@@ -52,7 +52,7 @@ export async function setupSuggest(ctx: Parameters<Plugin.Plugin["setup"]>[0]) {
       execute: async (input, context) => {
         parseFlow(input)
         suggest(dataDir(), { type: "flow", session: context.sessionID, data: input })
-        return { content: "Suggested. The user can review, schedule and start it on the 업무 page." }
+        return { content: "Suggested. The user can review, schedule and start it on the 반복 업무 page." }
       },
     })
   })

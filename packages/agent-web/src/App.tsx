@@ -26,7 +26,7 @@ import { writeTerms, type Terms } from "../plugin/terms"
 import { GoalBar, GoalTerms } from "./components/GoalBar"
 import { sendGoal, useGoal } from "./goal"
 import { StylePage } from "./components/Styles"
-import { DutyPage } from "./components/Duties"
+import { DutyPage, useWaits } from "./components/Duties"
 import { FlowPage } from "./components/Flows"
 import { MemoryPage } from "./components/Memory"
 import { Sidebar } from "./components/Sidebar"
@@ -50,6 +50,13 @@ function readRoute(): Route {
   if (hash.startsWith("#/memory")) return { memory: true }
   return {}
 }
+
+const Badge = ({ count }: { count: number }) =>
+  count ? (
+    <span className="nav-badge" aria-label={`확인할 일 ${count}개`}>
+      {count}
+    </span>
+  ) : null
 
 function useRoute() {
   const [route, setRoute] = useState(readRoute)
@@ -85,6 +92,7 @@ const isGoalEntry = (entry: Entry | undefined) => entry?.kind === "message" && i
 
 export function App() {
   const [route, go, goProject] = useRoute()
+  const waits = useWaits()
   const sessionID = route.session
   const { projects, reload: reloadProjects, setProjects } = useProjects()
   const mobile = useMedia(MOBILE)
@@ -560,12 +568,13 @@ export function App() {
               window.location.hash = "#/duties"
               if (mobile) setSidebar(false)
             }}
-            title="담당 에이전트"
+            title="업무 에이전트"
           >
             <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
               <path d="M10 9.5a3 3 0 100-6 3 3 0 000 6zM4 16.5c.5-3 2.8-4.5 6-4.5s5.5 1.5 6 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span>담당 에이전트</span>
+            <span>업무 에이전트</span>
+            <Badge count={waits.duties} />
           </button>
           <button
             className={`new-chat secondary${route.flows ? " active" : ""}`}
@@ -573,12 +582,13 @@ export function App() {
               window.location.hash = "#/flows"
               if (mobile) setSidebar(false)
             }}
-            title="업무"
+            title="반복 업무"
           >
             <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
               <path d="M3.5 5.5l1.3 1.3L7 4.5M3.5 14l1.3 1.3L7 13M10 6h6.5M10 14.5h6.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span>업무</span>
+            <span>반복 업무</span>
+            <Badge count={waits.flows} />
           </button>
           <button
             className={`new-chat secondary${route.memory ? " active" : ""}`}
@@ -673,9 +683,9 @@ export function App() {
                   : route.styles
                     ? "답변 스타일"
                   : route.duties
-                    ? "담당 에이전트"
+                    ? "업무 에이전트"
                   : route.flows
-                    ? "업무"
+                    ? "반복 업무"
                   : route.memory
                     ? "기억"
                   : mobile

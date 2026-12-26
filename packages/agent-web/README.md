@@ -95,7 +95,7 @@ opencode watches it, so a change counts from the next model step. The CLI has no
 
 ## Flows
 
-업무 (`server/flows.ts`) are fixed steps for recurring work. Code moves from step to step:
+반복 업무 (`server/flows.ts`) are fixed steps for recurring work. Code moves from step to step:
 
 | Step | |
 |---|---|
@@ -115,7 +115,7 @@ opencode watches it, so a change counts from the next model step. The CLI has no
 
 ## Agents with a duty
 
-담당 에이전트 (`server/duties.ts`) have a goal, rules and a budget instead of steps, and find their work themselves. A shift
+업무 에이전트 (`server/duties.ts`) have a goal, rules and a budget instead of steps, and find their work themselves. A shift
 starts by a schedule, by hand, or when the user answers or tells the agent something:
 
 1. **Plan**: the agent looks at the goal, its notes, its tasks and what the user said, and plans up to three tasks and two questions.
@@ -124,6 +124,7 @@ starts by a schedule, by hand, or when the user answers or tells the agent somet
    for the user, who approves it, sends it back with a comment or refuses it. The next plan sees the reasons.
 3. **Again** while tasks get done, three plans a shift at most. What waits for the user does not hold up the rest.
 
+- What the user reads is asked for in short, plain sentences without page ids (`STYLE`); `src/plain.ts` takes out what is left.
 - A plan is data: it is read with limits and cannot give a task more rights than a flow has.
 - The budget per day is part of `FLOWS_DAILY_USD` and checked before the agent works, so the step that crosses it still
   finishes, and its result is still checked, shown for approval and written.

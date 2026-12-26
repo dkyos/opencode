@@ -1,16 +1,36 @@
 import { useCallback, useEffect, useState } from "react"
 import type { Duties, Duty, Task, TaskState } from "../../server/duties"
-import { agentApi } from "../agentApi"
+import { agentApi, recount } from "../agentApi"
 import { errorText } from "../api"
+import { headline, plain } from "../plain"
 import { ScheduleField, time, WaitCard, when } from "./Flows"
 
 const STATES: Record<TaskState, string> = {
-  ...{ todo: "할 일", working: "작업 중", review: "승인 대기", question: "답 기다림" },
+  ...{ todo: "대기", working: "진행 중", review: "승인 대기", question: "답 기다림" },
   ...{ done: "완료", failed: "실패", dropped: "그만둠" },
 }
-const DOTS: Record<TaskState, string> = {
-  ...{ todo: "", working: "running", review: "running", question: "running" },
-  ...{ done: "completed", failed: "error", dropped: "" },
+
+/** How much waits for the user on this page, and on the one of flows. */
+const count = (data: Duties) => ({
+  duties: data.waiting.length + data.duties.flatMap((duty) => duty.tasks).filter((task) => task.state === "question").length,
+  flows: data.waits - data.waiting.length,
+})
+
+export function useWaits() {
+  const [waits, setWaits] = useState({ duties: 0, flows: 0 })
+  useEffect(() => {
+    const load = () => {
+      if (document.visibilityState === "visible") void agentApi<Duties>("duties").then((data) => setWaits(count(data)), () => {})
+    }
+    load()
+    const timer = setInterval(load, 30_000)
+    window.addEventListener("agent-waits", load)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("agent-waits", load)
+    }
+  }, [])
+  return waits
 }
 
 type Draft = Pick<Duty, "name" | "goal" | "guide" | "schedule" | "limit"> & { id?: string; notes?: string }
@@ -18,20 +38,20 @@ const EMPTY: Draft = { name: "", goal: "", guide: "", schedule: null, limit: 1 }
 const TEMPLATES: Draft[] = [
   {
     ...EMPTY,
-    name: "위키 관리 담당",
-    goal: "팀 위키를 믿고 쓸 수 있는 상태로 유지한다. 오래된 내용, 서로 어긋나는 내용, 빠진 문서를 찾아 고칠 안을 만든다.",
+    name: "위키 관리",
+    goal: "오래되거나 서로 다른 내용을 찾아 고칠 안을 만든다.",
     guide: "- 고칠 때는 바꾸기 전과 후를 함께 보여 준다\n- 뜻이 바뀌는 수정은 먼저 묻는다",
   },
   {
     ...EMPTY,
-    name: "프로젝트 진행 담당",
-    goal: "위키에 있는 프로젝트의 기한과 할 일을 지켜보고, 늦어지거나 막힌 일을 찾아 다음 행동과 필요한 초안을 준비한다.",
+    name: "프로젝트 진행",
+    goal: "늦어지거나 막힌 프로젝트를 찾아 다음 할 일과 초안을 준비한다.",
     guide: "- 기한은 문서에 적힌 것만 쓴다\n- 가장 급한 일부터 한다",
   },
   {
     ...EMPTY,
-    name: "시장 조사 담당",
-    goal: "우리 사업 분야의 경쟁사와 제도 변화를 살피고, 우리에게 영향이 있는 것만 골라 대응안과 함께 위키에 정리한다.",
+    name: "시장 조사",
+    goal: "경쟁사와 제도 변화 중 우리에게 영향이 있는 것만 골라 대응안을 만든다.",
     guide: "- 수치와 사실마다 출처 링크를 단다\n- 영향이 분명하지 않으면 올리지 않는다",
   },
 ]
@@ -77,34 +97,32 @@ export function DutyPage() {
     setBusy(false)
   }
 
+  const waits = data ? count(data).duties : 0
+  useEffect(recount, [waits])
+
   const questions = data?.duties.flatMap((duty) => duty.tasks.filter((task) => task.state === "question").map((task) => ({ duty, task }))) ?? []
   return (
     <section className="page">
-      <div className="page-inner">
+      <div className="page-inner narrow">
         <header className="page-head">
-          <h1>담당 에이전트</h1>
+          <h1>업무 에이전트</h1>
           <button className="btn primary" disabled={!data} onClick={() => setDraft(EMPTY)}>
-            + 새 담당
+            + 새 에이전트
           </button>
         </header>
-        <p className="modal-note">
-          목표를 맡기면 할 일을 스스로 찾아 진행해요. 자료를 읽고 초안을 만드는 일은 알아서 하고, 무언가를 쓰기 전에는 승인을 받아요.
-          {data ? ` 오늘 업무와 담당이 함께 쓴 비용 $${data.spent.toFixed(2)} / $${data.limit}` : ""}
+        <p className="page-lead">
+          목표를 맡기면 할 일을 스스로 찾아요. 쓰기 전에는 항상 승인을 받아요.
+          {data ? <span className="page-cost">오늘 ${data.spent.toFixed(2)} 사용 · 한도 ${data.limit}</span> : null}
         </p>
         {error ? <div className="error-box">{error}</div> : null}
         {data?.waiting.length || questions.length ? <h2 className="flow-head">확인할 일 {(data?.waiting.length ?? 0) + questions.length}개</h2> : null}
         {data?.waiting.map((item) => (
-          <WaitCard key={`${item.id}-${item.step}`} run={item} busy={busy} onDecide={(body) => void decide(item.id, body)} />
+          <WaitCard key={`${item.id}-${item.output.length}`} run={item} from={data.duties.find((duty) => duty.id === item.duty)?.name} busy={busy} onDecide={(body) => void decide(item.id, body)} />
         ))}
         {questions.map(({ duty, task }) => (
-          <article key={task.id} className="project-card style-card flow-wait">
-            <header>
-              <span className="project-name">{task.title}</span>
-              <small>{duty.name}의 질문</small>
-            </header>
-            <Tell label="답하기" hint="답하면 이어서 일해요" busy={busy} onSend={(text) => run(`/${duty.id}/tell`, "POST", { text, task: task.id })} />
-          </article>
+          <QuestionCard key={task.id} task={task} from={duty.name} busy={busy} onSend={(text) => run(`/${duty.id}/tell`, "POST", { text, task: task.id })} />
         ))}
+        {data?.duties.length ? <h2 className="flow-head">내 에이전트</h2> : null}
         {data?.duties.map((duty) => (
           <DutyCard
             key={duty.id}
@@ -112,9 +130,6 @@ export function DutyPage() {
             busy={busy}
             onAct={(action, body) => run(`/${duty.id}/${action}`, "POST", body ?? {})}
             onEdit={() => setDraft(duty)}
-            onDelete={() => {
-              if (confirm(`'${duty.name}' 담당을 삭제할까요? 할 일과 업무 노트도 지워져요.`)) void run(`/${duty.id}`, "DELETE")
-            }}
           />
         ))}
         {data && !data.duties.length ? (
@@ -142,6 +157,16 @@ export function DutyPage() {
         <DutyDialog
           initial={draft}
           most={data?.limit ?? 2}
+          wakes={data?.wakes ?? []}
+          onDelete={
+            draft.id
+              ? () => {
+                  if (!confirm(`'${draft.name}' 에이전트를 삭제할까요? 할 일과 메모도 지워져요.`)) return
+                  void run(`/${draft.id}`, "DELETE")
+                  setDraft(undefined)
+                }
+              : undefined
+          }
           onSaved={(next) => {
             setData(next)
             setDraft(undefined)
@@ -153,71 +178,135 @@ export function DutyPage() {
   )
 }
 
-function DutyCard({ duty, busy, onAct, onEdit, onDelete }: {
+function QuestionCard({ task, from, busy, onSend }: { task: Task; from: string; busy: boolean; onSend: (text: string) => Promise<boolean> }) {
+  const { title, rest } = headline(task.title)
+  const detail = [rest, plain(task.detail ?? "")].filter(Boolean).join(" ")
+  return (
+    <article className="ask">
+      <p className="ask-from">질문 · {from}</p>
+      <h3>{title}</h3>
+      {detail ? <p className="ask-detail">{detail}</p> : null}
+      {task.options?.length ? (
+        <div className="ask-options">
+          {task.options.map((option) => (
+            <button key={option} className="btn ghost" disabled={busy} onClick={() => void onSend(option)}>
+              {option}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <Tell label="답하기" hint={task.options?.length ? "또는 직접 답하기" : "답을 적으면 이어서 일해요"} busy={busy} onSend={onSend} />
+    </article>
+  )
+}
+
+function DutyCard({ duty, busy, onAct, onEdit }: {
   duty: Duties["duties"][number]
   busy: boolean
   onAct: (action: "start" | "stop" | "tell", body?: object) => Promise<boolean>
   onEdit: () => void
-  onDelete: () => void
 }) {
   const open = duty.tasks.filter((task) => !task.ended && task.state !== "question")
   const past = duty.tasks.filter((task) => task.ended && task.work).toReversed()
-  const status = duty.shift?.plan ? "상황을 보고 계획하는 중" : duty.shift ? "일하는 중" : "쉬는 중"
+  const status = duty.shift?.plan ? "할 일을 찾는 중" : duty.shift ? "일하는 중" : "쉬는 중"
   return (
     <article className="duty">
       <header>
-        <span className={`dot ${duty.shift ? "running" : ""}`} />
-        <h2>{duty.name}</h2>
-        <small>
-          {status} · {duty.schedule ? when(duty.schedule) : "직접 시작"} · 오늘 ${duty.spent.toFixed(2)} / ${duty.limit}
-        </small>
-        <span className="spacer" />
+        <div className="duty-title">
+          <h3>{duty.name}</h3>
+          <p>
+            <span className={`dot ${duty.shift ? "running" : ""}`} /> {status}
+            {duty.schedule ? ` · ${when(duty.schedule)}` : ""}
+          </p>
+        </div>
         <button className="btn ghost" onClick={onEdit}>
           편집
-        </button>
-        <button className="btn ghost danger" disabled={busy} onClick={onDelete}>
-          삭제
         </button>
         <button className={`btn ${duty.shift ? "ghost" : "primary"}`} disabled={busy} onClick={() => void onAct(duty.shift ? "stop" : "start")}>
           {duty.shift ? "멈추기" : "일 시작"}
         </button>
       </header>
-      <p className="duty-goal">{duty.goal}</p>
-      {duty.last?.report ? <p className="duty-report">{duty.last.report}</p> : null}
-      {duty.last?.note ? <div className="error-box">{duty.last.note}</div> : null}
-      {open.length ? <TaskList tasks={open} /> : null}
+      {duty.last?.note ? <p className="duty-note">{duty.last.note}</p> : null}
+      {duty.last?.report ? (
+        <section>
+          <h4>최근 보고 {duty.last.at ? <small>{time(duty.last.at)}</small> : null}</h4>
+          <Report text={plain(duty.last.report)} />
+        </section>
+      ) : (
+        <p className="duty-text">{duty.goal}</p>
+      )}
+      {open.length ? (
+        <section>
+          <h4>할 일 {open.length}개</h4>
+          <TaskList tasks={open} />
+        </section>
+      ) : null}
       {past.length ? (
-        <details open={!open.length}>
+        <details>
           <summary>지난 일 {past.length}개</summary>
           <TaskList tasks={past} />
         </details>
       ) : null}
-      {duty.notes ? (
-        <details>
-          <summary>업무 노트 (편집에서 고칠 수 있어요)</summary>
-          <p className="duty-goal">{duty.notes}</p>
-        </details>
-      ) : null}
-      <Tell label="전하기" hint="할 말을 전하면 일을 시작해요" busy={busy} onSend={(text) => onAct("tell", { text })} />
+      <details>
+        <summary>목표와 메모</summary>
+        <h4>목표</h4>
+        <p className="duty-text">{duty.goal}</p>
+        {duty.guide ? (
+          <>
+            <h4>지킬 것</h4>
+            <p className="duty-text">{duty.guide}</p>
+          </>
+        ) : null}
+        {duty.notes ? (
+          <>
+            <h4>에이전트의 메모</h4>
+            <p className="duty-text">{duty.notes}</p>
+          </>
+        ) : null}
+        <p className="duty-cost">
+          오늘 ${duty.spent.toFixed(2)} 사용 · 하루 한도 ${duty.limit}
+        </p>
+      </details>
+      <Tell label="보내기" hint="이 에이전트에게 할 말" busy={busy} onSend={(text) => onAct("tell", { text })} />
     </article>
   )
 }
 
+/** Shows a long report in part first. */
+function Report({ text }: { text: string }) {
+  const [all, setAll] = useState(false)
+  const long = text.length > 160
+  return (
+    <>
+      <p className={`duty-text${long && !all ? " cut" : ""}`}>{text}</p>
+      {long ? (
+        <button className="link" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "접기" : "더 보기"}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
 const TaskList = ({ tasks }: { tasks: Task[] }) => (
-  <ul className="connector-list">
-    {tasks.map((task) => (
-      <li key={task.id}>
-        <span className={`dot ${DOTS[task.state]}`} />
-        <span className="connector-name">
-          {task.session ? <a href={`#/s/${task.session}`}>{task.title}</a> : task.title}
-          <small>
-            {STATES[task.state]}
-            {task.ended ? ` · ${time(task.ended)}` : ""}
-            {task.note ? ` · ${task.note}` : task.why ? ` · ${task.why}` : ""}
-          </small>
-        </span>
-      </li>
-    ))}
+  <ul className="task-list">
+    {tasks.map((task) => {
+      const about = plain(task.note ?? task.why)
+      return (
+        <li key={task.id}>
+          <div>
+            {task.session ? <a href={`#/s/${task.session}`}>{plain(task.title)}</a> : <span>{plain(task.title)}</span>}
+            {about ? (
+              <p className="cut" title={about}>
+                {about}
+              </p>
+            ) : null}
+            {task.ended ? <small>{time(task.ended)}</small> : null}
+          </div>
+          <span className={`chip ${task.state}`}>{STATES[task.state]}</span>
+        </li>
+      )
+    })}
   </ul>
 )
 
@@ -239,7 +328,14 @@ function Tell({ label, hint, busy, onSend }: { label: string; hint: string; busy
   )
 }
 
-function DutyDialog({ initial, most, onSaved, onClose }: { initial: Draft; most: number; onSaved: (duties: Duties) => void; onClose: () => void }) {
+function DutyDialog({ initial, most, wakes, onSaved, onDelete, onClose }: {
+  initial: Draft
+  most: number
+  wakes: number[]
+  onSaved: (duties: Duties) => void
+  onDelete?: () => void
+  onClose: () => void
+}) {
   const [draft, setDraft] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -261,7 +357,7 @@ function DutyDialog({ initial, most, onSaved, onClose }: { initial: Draft; most:
       setBusy(false)
     }
   }
-  const title = draft.id ? "담당 편집" : "새 담당"
+  const title = draft.id ? "에이전트 편집" : "새 에이전트"
   return (
     <div
       className="modal-backdrop"
@@ -283,29 +379,34 @@ function DutyDialog({ initial, most, onSaved, onClose }: { initial: Draft; most:
         </header>
         <label>
           이름
-          <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={60} placeholder="예: 위키 관리 담당" autoFocus />
+          <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={60} placeholder="예: 위키 관리" autoFocus />
         </label>
         <label>
           목표
-          <textarea value={draft.goal} onChange={(e) => setDraft({ ...draft, goal: e.target.value })} rows={4} maxLength={2000} placeholder="무엇이 이루어져 있어야 하나요? 하는 방법은 적지 않아도 돼요" />
+          <textarea value={draft.goal} onChange={(e) => setDraft({ ...draft, goal: e.target.value })} rows={4} maxLength={2000} placeholder="어떤 상태가 되면 좋을까요? 방법은 적지 않아도 돼요" />
         </label>
         <label>
           지킬 것 (선택)
-          <textarea value={draft.guide} onChange={(e) => setDraft({ ...draft, guide: e.target.value })} rows={4} maxLength={4000} placeholder="볼 곳, 하지 말 것, 먼저 물어볼 것" />
+          <textarea value={draft.guide} onChange={(e) => setDraft({ ...draft, guide: e.target.value })} rows={4} maxLength={4000} placeholder="예: 영업팀 문서만 본다. 고치기 전에 먼저 묻는다" />
         </label>
         {draft.notes ? (
           <label>
-            업무 노트
+            에이전트의 메모
             <textarea value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} rows={4} maxLength={4000} />
           </label>
         ) : null}
         <label>
-          하루 비용 (달러, 최대 {most})
+          하루 비용 한도 (달러, 최대 {most})
           <input type="number" required min={0.1} max={most} step={0.1} value={draft.limit} onChange={(e) => setDraft({ ...draft, limit: Number(e.target.value) })} />
         </label>
-        <ScheduleField schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
+        <ScheduleField wakes={wakes} schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
         {error ? <div className="error-box">{error}</div> : null}
         <div className="modal-actions">
+          {onDelete ? (
+            <button type="button" className="btn ghost danger" onClick={onDelete}>
+              삭제
+            </button>
+          ) : null}
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={close}>
             취소

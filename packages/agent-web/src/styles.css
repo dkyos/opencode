@@ -2894,18 +2894,6 @@ button:disabled {
 .connector-list .btn {
   flex: none;
 }
-.flow-wait {
-  margin-bottom: 16px;
-  border-color: var(--warn);
-}
-.flow-output {
-  max-height: 320px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 1.6;
-}
 .flow-step {
   min-width: 0;
   margin: 0 0 12px;
@@ -2960,28 +2948,149 @@ button:disabled {
   color: inherit;
   text-underline-offset: 3px;
 }
-.flow-wait textarea,
+.page-lead {
+  margin: -8px 0 24px;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.page-cost {
+  display: block;
+  font-size: 13px;
+}
+.flow-step-head .field-hint {
+  flex: 1 0 100%;
+}
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.link {
+  padding: 4px 0;
+  color: var(--link);
+  font-size: 14px;
+  text-decoration: none;
+}
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* What waits for the user, and agents with a duty */
+.ask,
+.duty {
+  max-width: 760px;
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.page-inner.narrow {
+  max-width: 808px;
+}
+.ask {
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+}
+.ask h3,
+.duty h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.45;
+}
+.ask p,
+.duty p {
+  margin: 0;
+}
+.ask .ask-from {
+  margin-bottom: 2px;
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ask .ask-detail,
+.ask .ask-next {
+  margin-top: 8px;
+}
+.ask-detail {
+  color: var(--text-muted);
+}
+.ask-output {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+}
+.ask-output .markdown {
+  font-size: 15px;
+}
+.ask-output.cut {
+  max-height: 260px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 75%, transparent);
+}
+.ask-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+}
+.ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ask-options .btn {
+  height: auto;
+  min-height: 38px;
+  padding: 7px 14px;
+  text-align: left;
+}
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ask-reply textarea,
 .duty-tell textarea {
   width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   resize: vertical;
 }
-.flow-wait footer {
-  flex-wrap: wrap;
+.ask-reply textarea {
+  margin-top: 14px;
 }
-
-/* Agents with a duty (담당) */
-.duty {
-  margin-bottom: 20px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
+.duty-tell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+}
+.duty-tell .btn {
+  flex: none;
+  height: 38px;
 }
 .duty > header {
   display: flex;
@@ -2989,43 +3098,119 @@ button:disabled {
   align-items: center;
   gap: 8px;
 }
-.duty > header h2 {
-  margin: 0;
-  font-size: 17px;
+.duty-title {
+  flex: 1;
+  min-width: 160px;
 }
-.duty > header small {
+.duty-title p,
+.duty-cost,
+.duty h4 small {
   color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
 }
-.duty-goal {
-  margin: 8px 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--text-muted);
+.duty-title .dot {
+  display: inline-block;
+}
+.duty h4 {
+  margin: 18px 0 4px;
   font-size: 14px;
 }
-.duty-report {
-  margin: 8px 0 12px;
+.duty .duty-note {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  font-size: 14px;
+}
+.duty-text {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.6;
+}
+.duty > .duty-text {
+  margin-top: 12px;
+  color: var(--text-muted);
+}
+.duty .cut {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .duty details {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 .duty summary {
   cursor: pointer;
-  font-size: 14px;
   color: var(--text-muted);
+  font-size: 14px;
 }
-.duty-tell {
+.duty .duty-cost {
+  margin-top: 14px;
+}
+.task-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-list li {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  margin-top: 12px;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
 }
-.duty-tell .btn {
-  flex: none;
+.task-list li + li {
+  border-top: 1px solid var(--border);
 }
-.duty .spacer {
+.task-list li > div {
   flex: 1;
+  min-width: 0;
+}
+.task-list :is(a, span) {
+  color: inherit;
+  font-weight: 600;
+}
+.task-list a {
+  text-underline-offset: 3px;
+}
+.task-list :is(p, small) {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.task-list p.cut {
+  -webkit-line-clamp: 2;
+}
+.task-list .chip {
+  flex: none;
+  margin-top: 2px;
+  padding: 1px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.task-list .chip:is(.working, .review) {
+  color: var(--warn);
+}
+.task-list .chip.done {
+  color: var(--ok);
+}
+.task-list .chip.failed {
+  color: var(--danger);
+}
+.connector-list li > .flow-add {
+  flex: 1;
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .ask,
+  .duty {
+    padding: 16px;
+  }
+  .ask-actions .btn {
+    flex: 1;
+    height: 42px;
+  }
 }

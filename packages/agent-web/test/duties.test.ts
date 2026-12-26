@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createDuties, DUTIES, parsePlan, type Duties } from "../server/duties"
 import { createFlows, FLOWS } from "../server/flows"
+import { headline, plain } from "../src/plain"
 
 type Rule = { action: string; effect: string }
 type Session = { id: string; cost: number; permissions: Rule[]; messages: object[] }
@@ -68,7 +69,7 @@ test("an agent plans, works without the user, and asks before it writes", async 
   expect(now.duties[0]!.notes).toBe("n1")
   expect(plans).toBe(2)
   expect(prompts.every((item) => item.rules[0]?.effect === "deny")).toBe(true)
-  expect(told).toEqual(["담당 에이전트가 확인을 기다려요 (2개)"])
+  expect(told).toEqual(["업무 에이전트가 확인을 기다려요 (2개)"])
 
   const wait = now.waiting[0]!
   await decide(wait.id, { action: "revise", text: "더 짧게" })
@@ -152,10 +153,24 @@ test("stopping, deleting, and a plan that cannot be read", async () => {
   expect((await call(`/${id}`, "DELETE")).duties).toEqual([])
 })
 
+test("a question brings what is needed to answer it", () => {
+  const { questions } = parsePlan(plan([], { questions: [{ title: "범위는요?", detail: "두 곳이에요.", options: ["A", 3, "B"] }] }))
+  expect(questions).toEqual([{ title: "범위는요?", detail: "두 곳이에요.", options: ["A", "B"] }])
+})
+
+test("cards leave out what only tools need", () => {
+  expect(plain("조직개편(`8QWgPXaSFF2T`) 이후 `2_henergy` 문서(출처: `vusGRDTyvKOL`, `CEG1aXpWJqql`)가 달라요.")).toBe("조직개편 이후 2_henergy 문서가 달라요.")
+  expect(plain("루트인 `2_henergy`(`9FpLqWZMDXid`, 275건)")).toBe("루트인 2_henergy(275건)")
+  expect(headline("짧은 질문이에요?")).toEqual({ title: "짧은 질문이에요?", rest: "" })
+  const long = headline(`범위를 어떻게 잡을까요? ${"설명이 길어요. ".repeat(10)}`)
+  expect(long.title).toBe("범위를 어떻게 잡을까요?")
+  expect(long.rest).toStartWith("설명이")
+})
+
 test("a plan is read with limits", () => {
   const many = parsePlan(`\`\`\`json\n${plan(Array.from({ length: 9 }, () => ({ title: "t", work: "w", rights: "all" })), { questions: [1, "a", "b", "c"] })}\n\`\`\``)
   expect(many.tasks).toHaveLength(3)
   expect(many.tasks[0]).toEqual({ title: "t", work: "w", why: "", check: "", write: "" })
-  expect(many.questions).toEqual(["a"])
+  expect(many.questions).toEqual([{ title: "a", detail: "", options: [] }])
   expect(() => parsePlan("{}")).toThrow()
 })

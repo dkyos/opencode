@@ -9,6 +9,7 @@ export function MemoryPage() {
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [text, setText] = useState("")
+  const [editing, setEditing] = useState<{ id: string; text: string }>()
 
   const run = useCallback(async (path = "", method = "GET", body?: object) => {
     setBusy(true)
@@ -25,7 +26,25 @@ export function MemoryPage() {
   }, [])
   useEffect(() => void run(), [run])
 
-  const row = (item: Memory) => (
+  const row = (item: Memory) => editing?.id === item.id ? (
+    <li key={item.id}>
+      <form
+        className="flow-add"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (editing.text.trim()) void run(`/${item.id}`, "PATCH", { text: editing.text }).then((ok) => ok && setEditing(undefined))
+        }}
+      >
+        <input value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} maxLength={500} aria-label="기억 고치기" autoFocus />
+        <button type="button" className="btn ghost" onClick={() => setEditing(undefined)}>
+          취소
+        </button>
+        <button className="btn primary" disabled={busy || !editing.text.trim()}>
+          저장
+        </button>
+      </form>
+    </li>
+  ) : (
     <li key={item.id}>
       <span className="connector-name">
         {item.text}
@@ -45,10 +64,7 @@ export function MemoryPage() {
         <button
           className="btn ghost"
           disabled={busy}
-          onClick={() => {
-            const next = prompt("기억 고치기", item.text)
-            if (next?.trim() && next !== item.text) void run(`/${item.id}`, "PATCH", { text: next })
-          }}
+          onClick={() => setEditing({ id: item.id, text: item.text })}
         >
           편집
         </button>
@@ -77,8 +93,8 @@ export function MemoryPage() {
         <header className="page-head">
           <h1>기억</h1>
         </header>
-        <p className="modal-note">
-          여기 있는 내용은 모든 대화에 전달돼요. 에이전트가 제안한 기억은 직접 확인해야 쓰여요. 비밀번호 같은 값은 넣지 마세요.
+        <p className="page-lead">
+          모든 대화에서 참고할 내용이에요. 비밀번호 같은 값은 넣지 마세요.
         </p>
         {error ? <div className="error-box">{error}</div> : null}
         <form

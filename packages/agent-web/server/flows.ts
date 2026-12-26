@@ -435,6 +435,8 @@ export function createFlows(options: {
     spent,
     zone,
     limit,
+    wakes,
+    waits: () => state.runs.filter((run) => run.state === "waiting").length,
     run: (id: string) => state.runs.find((run) => run.id === id),
     stop: (id: string, why = "") => {
       const run = state.runs.find((item) => item.id === id)
