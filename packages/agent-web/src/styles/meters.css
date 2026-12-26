@@ -1,0 +1,62 @@
+/* Queued messages */
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 768px;
+  margin: 0 auto 8px;
+}
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-muted);
+  font-size: 14px;
+}
+.queue-item > :not(.queue-text) {
+  flex: none;
+}
+.queue-item small {
+  color: var(--text-muted);
+}
+.queue-item .btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Context meter */
+.meter {
+  position: relative;
+  flex: none;
+}
+.menu.meter-menu {
+  top: 100%;
+  right: 0;
+  left: auto;
+  width: min(280px, 80vw);
+  padding: 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+.meter-menu p {
+  margin: 4px 0 10px;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.menu.meter-menu .btn {
+  width: 100%;
+  text-align: center;
+}

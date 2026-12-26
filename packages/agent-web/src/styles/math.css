@@ -1,0 +1,20 @@
+/* Math and diagrams */
+.math.block {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+.diagram {
+  padding: 14px;
+  overflow-x: auto;
+  text-align: center;
+}
+.diagram img {
+  max-width: 100%;
+  height: auto;
+}
+.notify {
+  display: flex;
+  gap: 8px;
+}

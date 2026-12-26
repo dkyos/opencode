@@ -1,0 +1,125 @@
+/* Markdown */
+.markdown {
+  font-family: var(--font-reply);
+  font-size: var(--reply-size);
+  line-height: 1.7;
+  word-break: break-word;
+}
+.markdown > :first-child,
+.markdown > .md-block:first-child > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child,
+.markdown > .md-block:last-child > :last-child {
+  margin-bottom: 0;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown pre,
+.markdown table,
+.markdown blockquote {
+  margin: 0 0 14px;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  font-family: var(--font-sans);
+  line-height: 1.35;
+  margin: 22px 0 10px;
+}
+.markdown h1 {
+  font-size: 1.35em;
+}
+.markdown h2 {
+  font-size: 1.2em;
+}
+.markdown h3 {
+  font-size: 1.05em;
+}
+.markdown a {
+  color: var(--link);
+  text-underline-offset: 2px;
+}
+.markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--surface-muted);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.markdown pre {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  line-height: 1.5;
+}
+.markdown pre code {
+  background: none;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.markdown table {
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  display: block;
+  overflow-x: auto;
+}
+.markdown th,
+.markdown td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 14px 8px 0;
+  vertical-align: top;
+  /* Narrow columns would break Korean into single letters; the table scrolls instead. */
+  min-width: 72px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.markdown :is(th, td):not([align]) {
+  text-align: left;
+}
+.markdown :is(th, td)[align="right"] {
+  font-variant-numeric: tabular-nums;
+}
+.markdown th {
+  border-bottom-color: var(--border-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+.markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.markdown li + li {
+  margin-top: 4px;
+}
+.markdown li > :is(ul, ol) {
+  margin: 4px 0 0;
+}
+.markdown li:has(> input[type="checkbox"], > p > input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.markdown li input[type="checkbox"] {
+  margin: 0 6px 0 0;
+  accent-color: var(--text);
+}
+.markdown blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding-left: 14px;
+  color: var(--text-muted);
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 20px 0;
+}

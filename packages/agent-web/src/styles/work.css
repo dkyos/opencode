@@ -1,0 +1,153 @@
+/* The work behind a reply: one line that opens to its steps */
+.work {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14.5px;
+}
+.work-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  color: var(--text-muted);
+}
+.work-head:hover {
+  color: var(--text);
+}
+.work-steps {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: 4px;
+  padding-left: 14px;
+  border-left: 2px solid var(--border);
+}
+.work-steps .markdown {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.work-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.shimmer {
+  align-self: flex-start;
+  font-size: 14.5px;
+  /* A real text color, not a gradient clipped to the text: Samsung Internet's dark mode darkens gradients, which made
+     the text invisible. */
+  color: var(--text);
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+@keyframes shimmer {
+  50% {
+    opacity: 0.45;
+  }
+}
+.markdown.streaming > .md-block:last-child > :last-child:not(.code-block, table, ul, ol)::after,
+.markdown.streaming > .md-block:last-child > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--text);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.tool {
+  font-size: 13.5px;
+}
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 0;
+  text-align: left;
+  color: var(--text-muted);
+}
+.tool-head:hover {
+  color: var(--text);
+}
+.tool-name {
+  font-weight: 600;
+  color: var(--text);
+  flex: none;
+}
+.tool-summary {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.dot.running,
+.dot.streaming {
+  background: var(--warn);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.dot.completed {
+  background: var(--ok);
+}
+.dot.error {
+  background: var(--danger);
+}
+.chevron {
+  flex: none;
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+.chevron.open {
+  transform: rotate(90deg);
+}
+.work-head .chevron {
+  margin-left: 0;
+}
+.tool-body {
+  margin: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.tool-body pre {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 360px;
+  overflow: auto;
+}
+.tool-input {
+  color: var(--text-muted);
+}
+.tool-output {
+  border-top: 1px dashed var(--border);
+}
+.notice {
+  align-self: center;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
+}

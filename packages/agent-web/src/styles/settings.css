@@ -1,0 +1,90 @@
+/* Settings */
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-tabs button {
+  padding: 8px 12px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.settings-tabs button.on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.settings-section h3 {
+  font-size: 13.5px;
+  margin: 16px 0 8px;
+  color: var(--text-muted);
+}
+.settings-section h3:first-child {
+  margin-top: 4px;
+}
+.font-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.font-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+}
+.font-option:hover {
+  background: var(--surface-muted);
+}
+.font-option.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.font-sample {
+  font-size: 22px;
+  line-height: 1.3;
+}
+.font-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.font-option small {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  line-height: 1.35;
+}
+.segmented.wide {
+  display: inline-flex;
+}
+.segmented.wide button {
+  padding: 5px 16px;
+}
+.version-select {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 3px 8px;
+  margin-right: 4px;
+  cursor: pointer;
+}
+.artifact-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-family: var(--font-sans);
+}
+.artifact-item small {
+  color: var(--text-faint);
+  font-size: 12px;
+}

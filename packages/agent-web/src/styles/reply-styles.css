@@ -1,0 +1,65 @@
+/* Reply styles */
+.style-card.on {
+  border-color: var(--accent);
+}
+.style-card:not(.on):hover {
+  border-color: var(--border);
+}
+.style-card :is(header, footer) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.style-card header {
+  justify-content: space-between;
+}
+.style-card header small {
+  margin: 0;
+  flex: none;
+}
+.style-card .project-name {
+  overflow-wrap: anywhere;
+}
+.style-card footer {
+  margin-top: auto;
+  padding-top: 6px;
+}
+.style-card .spacer {
+  flex: 1;
+}
+.style-active {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ok);
+}
+.style-prompt {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.style-count {
+  align-self: flex-end;
+  color: var(--text-faint);
+}
+.style-fixed {
+  margin-top: 24px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+.style-fixed summary {
+  cursor: pointer;
+}
+.style-fixed pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+}

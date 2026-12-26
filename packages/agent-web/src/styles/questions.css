@@ -1,0 +1,83 @@
+/* Questions */
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-radius: 18px;
+}
+.question .permission-title {
+  margin: 0;
+}
+.question-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.question-field legend {
+  padding: 0 0 8px;
+}
+.question-field small,
+.question-field em {
+  display: block;
+  font-size: 13px;
+  font-style: normal;
+  color: var(--text-muted);
+}
+.question-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.question-option:hover {
+  background: var(--surface-muted);
+}
+.question-option.on {
+  border-color: var(--link);
+  background: color-mix(in srgb, var(--link) 8%, transparent);
+}
+.question-option input {
+  flex: none;
+  margin: 5px 0 0;
+  accent-color: var(--link);
+}
+.question-text {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.question-link {
+  display: inline-grid;
+  place-items: center;
+  align-self: flex-start;
+  color: var(--text);
+  text-decoration: none;
+}
+.answered {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.answered dt {
+  color: var(--text-muted);
+}
+.answered dd {
+  margin: 0;
+  font-weight: 600;
+}

@@ -1,0 +1,273 @@
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(20, 18, 12, 0.4);
+}
+.modal {
+  width: min(620px, 100%);
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 16px 20px 20px;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.modal-note {
+  color: var(--text-muted);
+  font-size: 13.5px;
+  margin: 6px 0 12px;
+}
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.connector-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.connector-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.connector-list li + li {
+  border-top: 1px solid var(--border);
+}
+.connector-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  font-size: 14px;
+}
+.connector-name small {
+  font-weight: 400;
+  color: var(--text-faint);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prices-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.prices-head .btn {
+  flex-shrink: 0;
+}
+.price-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.price-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.price-key.output {
+  margin-left: 10px;
+}
+.price-key.input,
+.price-bar.input {
+  background: var(--price-input);
+}
+.price-key.output,
+.price-bar.output {
+  background: var(--price-output);
+}
+.connector-list.prices li {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.prices small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.price-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  margin-bottom: 2px;
+  font-size: 14px;
+}
+.price-name span {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+.price-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+/* The longest bar leaves room for its value, which follows the end of each. */
+.price-track {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.price-bar {
+  flex-shrink: 0;
+  width: calc((100% - 70px) * var(--share));
+  min-width: 2px;
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+}
+.price-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .price-key,
+  .price-bar {
+    forced-color-adjust: none;
+  }
+}
+.chats-search {
+  width: 100%;
+  height: 36px;
+  margin-top: 12px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.chats-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding-left: 13px;
+}
+.chats-bar label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.chats button.connector-name {
+  text-align: left;
+}
+.chats .connector-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn.danger {
+  color: var(--danger);
+}
+.connector-form a.btn {
+  display: inline-grid;
+  place-items: center;
+  text-decoration: none;
+}
+.modal-actions + .connector-form {
+  margin-top: 24px;
+}
+.connector-form h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.connector-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.connector-form input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.connector-form input:focus {
+  border-color: var(--accent);
+}
+
+.connector-form details {
+  margin-bottom: 8px;
+}
+.connector-form summary {
+  margin-bottom: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.connector-form code {
+  overflow-wrap: anywhere;
+}
+.new-chat.active {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.modal-actions .spacer {
+  flex: 1;
+}
+.connector-form textarea,
+.instructions-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+.connector-form textarea:focus,
+.instructions-input:focus {
+  border-color: var(--accent);
+}

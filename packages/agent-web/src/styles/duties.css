@@ -1,0 +1,247 @@
+/* What waits for the user, and agents with a duty */
+.ask,
+.duty {
+  max-width: 760px;
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.page-inner.narrow {
+  max-width: 808px;
+}
+.ask {
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+}
+.ask h3,
+.duty h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.45;
+}
+.ask p,
+.duty p {
+  margin: 0;
+}
+.ask .ask-from {
+  margin-bottom: 2px;
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ask .ask-detail,
+.ask .ask-next {
+  margin-top: 8px;
+}
+.ask-detail {
+  color: var(--text-muted);
+}
+.ask-output {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+}
+.ask-output .markdown {
+  font-size: 15px;
+}
+.ask-output.cut {
+  max-height: 260px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 75%, transparent);
+}
+.ask-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+}
+.ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ask-options .btn {
+  height: auto;
+  min-height: 38px;
+  padding: 7px 14px;
+  text-align: left;
+}
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ask-reply textarea,
+.duty-tell textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  resize: vertical;
+}
+.ask-reply textarea {
+  margin-top: 14px;
+}
+.duty-tell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+}
+.duty-tell .btn {
+  flex: none;
+  height: 38px;
+}
+.duty > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.duty-title {
+  flex: 1;
+  min-width: 160px;
+}
+.duty-title p,
+.duty-cost,
+.duty h4 small {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.duty-title .dot {
+  display: inline-block;
+}
+.duty h4 {
+  margin: 18px 0 4px;
+  font-size: 14px;
+}
+.duty .duty-note {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  font-size: 14px;
+}
+.duty-text {
+  white-space: pre-wrap;
+}
+.duty > .duty-text {
+  margin-top: 12px;
+  color: var(--text-muted);
+}
+.duty .cut {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.duty details {
+  margin-top: 14px;
+}
+.duty summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.duty .duty-cost {
+  margin-top: 14px;
+}
+.task-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+}
+.task-list li + li {
+  border-top: 1px solid var(--border);
+}
+.task-list li > div {
+  flex: 1;
+  min-width: 0;
+}
+.task-list :is(a, span) {
+  color: inherit;
+  font-weight: 600;
+}
+.task-list a {
+  text-underline-offset: 3px;
+}
+.task-list :is(p, small) {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.task-list p.cut {
+  -webkit-line-clamp: 2;
+}
+.task-list .chip {
+  flex: none;
+  margin-top: 2px;
+  padding: 1px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.task-list .chip:is(.working, .review) {
+  color: var(--warn);
+}
+.task-list .chip.done {
+  color: var(--ok);
+}
+.task-list .chip.failed {
+  color: var(--danger);
+}
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.look-note {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.task-list .link {
+  flex: none;
+  padding: 0;
+}
+:is(.connector-list, .task-list) li > .flow-add {
+  flex: 1;
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .ask,
+  .duty {
+    padding: 16px;
+  }
+  .ask-actions .btn {
+    flex: 1;
+    height: 42px;
+  }
+}

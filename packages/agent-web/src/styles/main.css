@@ -1,0 +1,146 @@
+/* Main column */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 20px;
+}
+.topbar-title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  padding-left: 34px;
+  font-size: 14px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scroller {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+.thread {
+  max-width: 768px;
+  margin: 0 auto;
+  padding: 12px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.row.user {
+  display: flex;
+}
+.bubble {
+  max-width: 70%;
+  background: var(--surface-muted);
+  border-radius: 22px;
+  padding: 10px 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.chip {
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 8px;
+}
+.row.assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.row.user {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.user-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 85%;
+}
+.user-images img {
+  max-width: 220px;
+  max-height: 220px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  object-fit: cover;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  color: var(--text-faint);
+}
+.user-actions {
+  /* Shown on hover only, so it takes less of the gap before the reply. */
+  margin-bottom: -20px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.row.user:hover .user-actions,
+.user-actions:focus-within {
+  opacity: 1;
+}
+.action {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+.action:hover:not(:disabled) {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+.edit-box {
+  width: min(100%, 640px);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.edit-box textarea {
+  width: 100%;
+  resize: vertical;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+.edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.edit-hint {
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-faint);
+}

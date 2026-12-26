@@ -1,0 +1,77 @@
+/* Subagents */
+.agents {
+  align-self: stretch;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.agents-head {
+  padding: 9px 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.agent-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  text-align: left;
+}
+.agent-card:hover {
+  background: var(--surface-muted);
+}
+.agent-card .chevron {
+  margin: 0;
+  color: var(--text-faint);
+}
+.agent-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.agent-title,
+.agent-text small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-text small {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.agent-state {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.agent-state.failed {
+  color: var(--danger);
+}
+.agent-dialog {
+  width: min(760px, 100%);
+}
+.agent-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin-bottom: 14px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+.agent-meta .spacer {
+  flex: 1;
+}
+.agent-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.agent-thread .bubble {
+  max-width: 90%;
+  font-size: 14px;
+}

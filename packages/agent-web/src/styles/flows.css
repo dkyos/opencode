@@ -1,0 +1,114 @@
+/* Flows (업무) and memory (기억) */
+.flow-head {
+  margin: 28px 0 10px;
+  font-size: 16px;
+}
+.flow-add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.flow-add input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.flow-add .btn,
+.connector-list .btn {
+  flex: none;
+}
+.flow-step {
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.flow-step legend {
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.flow-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+}
+.flow-step-head small {
+  flex: 1;
+  min-width: 140px;
+  color: var(--text-muted);
+}
+.connector-form select,
+.connector-form input[type="time"] {
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.flow-day {
+  width: 34px;
+  padding: 0;
+}
+.connector-form label.flow-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text);
+}
+.connector-form .flow-check input {
+  width: auto;
+  height: auto;
+}
+.connector-name a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.page-lead {
+  margin: -8px 0 24px;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.page-cost {
+  display: block;
+  font-size: 13px;
+}
+.flow-step-head .field-hint {
+  flex: 1 0 100%;
+}
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+.link {
+  padding: 4px 0;
+  color: var(--link);
+  font-size: 14px;
+  text-decoration: none;
+}
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

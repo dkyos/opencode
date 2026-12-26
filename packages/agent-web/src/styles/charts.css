@@ -1,0 +1,157 @@
+/* Charts */
+.chart {
+  margin: 0 0 14px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.chart-wait {
+  display: grid;
+  place-items: center;
+  height: 320px;
+}
+.chart-wait .shimmer {
+  align-self: center;
+  color: var(--text-muted);
+}
+.chart-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.chart-title {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+.chart-title small {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.markdown :is(.chart-legend, .chart-shares) {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+}
+.markdown .chart li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.chart li svg {
+  flex: none;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+.chart-stage {
+  position: relative;
+}
+.chart-stage > svg {
+  display: block;
+  border-radius: 6px;
+  touch-action: pan-y;
+}
+.chart-stage > svg:focus:not(:focus-visible) {
+  outline: none;
+}
+.chart-stage text {
+  font-size: 12px;
+  fill: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.chart-stage .chart-value {
+  fill: var(--text);
+}
+.chart-stage .chart-total {
+  font-size: 20px;
+  font-weight: 600;
+  fill: var(--text);
+  font-variant-numeric: normal;
+}
+.chart-grid {
+  stroke: var(--border);
+}
+.chart-base,
+.chart-cross {
+  stroke: var(--border-strong);
+}
+.chart-dot,
+.chart-slice {
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.chart-tip {
+  position: absolute;
+  z-index: 2;
+  max-width: 220px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.chart-tip-title {
+  color: var(--text-muted);
+}
+.chart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-tip-row i {
+  flex: none;
+  width: 10px;
+  height: 2px;
+}
+.chart-tip-row span {
+  color: var(--text-muted);
+}
+.chart-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+}
+.chart-pie .chart-stage {
+  flex: none;
+  width: 200px;
+}
+.chart-shares {
+  flex: 1;
+  min-width: 180px;
+}
+.markdown .chart-shares li {
+  padding: 3px 0;
+}
+.chart-shares span {
+  flex: 1;
+}
+.chart-shares b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.chart-table {
+  max-height: 360px;
+  overflow: auto;
+}
+.markdown .chart-table table {
+  margin: 0;
+}
+.markdown .chart-table :is(th, td):not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

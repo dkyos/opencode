@@ -1,0 +1,128 @@
+/* Sources */
+.sources {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.trail {
+  align-self: stretch;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.trail-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 0;
+  color: inherit;
+  text-align: left;
+}
+.trail-head:hover {
+  color: var(--text);
+}
+.trail-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  list-style: none;
+}
+.trail-steps li {
+  display: flex;
+  gap: 10px;
+  color: var(--text);
+}
+.trail-steps li > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trail-steps small {
+  display: block;
+  color: var(--text-muted);
+}
+.trail-tier {
+  flex: none;
+  align-self: flex-start;
+  width: 48px;
+  padding: 1px 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.trail-tier.strong {
+  border-color: currentColor;
+  color: var(--text);
+}
+.sources-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.sources-chip:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+.source-tiles {
+  display: flex;
+}
+.source-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.source-tiles .source-tile + .source-tile {
+  margin-left: -5px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.sources-list {
+  align-self: stretch;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.sources-list p {
+  margin: 4px 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.sources-list a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.sources-list a:hover {
+  background: var(--surface-muted);
+}
+.sources-list a > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sources-list small {
+  display: block;
+  color: var(--text-muted);
+}

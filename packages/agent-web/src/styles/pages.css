@@ -1,0 +1,192 @@
+/* Pages: project list and project */
+.page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.page-inner {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 28px 24px 48px;
+}
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.page-head h1 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 28px;
+  margin: 0;
+}
+.page-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.page-search {
+  margin-bottom: 18px;
+}
+.page-empty {
+  color: var(--text-faint);
+  font-size: 13.5px;
+  margin: 6px 0;
+}
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.project-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 120px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: left;
+}
+.project-card:hover {
+  border-color: var(--border-strong);
+}
+.project-card small {
+  margin-top: auto;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.project-name {
+  font-weight: 600;
+  font-size: 15px;
+}
+.project-desc {
+  color: var(--text-muted);
+  font-size: 13.5px;
+  margin: 4px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.project-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 28px;
+  align-items: start;
+}
+.back-link {
+  display: inline-block;
+  margin-bottom: 12px;
+}
+.section-title {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin: 26px 0 8px;
+}
+.project-chats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.project-chats li + li {
+  border-top: 1px solid var(--border);
+}
+.project-chats button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 6px;
+  text-align: left;
+  font-size: 14.5px;
+}
+.project-chats button:hover {
+  background: var(--surface-muted);
+}
+.project-chats small {
+  color: var(--text-faint);
+  font-size: 12px;
+  flex: none;
+}
+.project-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.side-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 12px 14px;
+}
+.side-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.side-card h2 {
+  font-size: 14px;
+  margin: 0;
+}
+.instructions-preview {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  margin: 8px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.knowledge-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.knowledge-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.knowledge-list .file-ext {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.knowledge-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.knowledge-name small {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+.crumb {
+  color: var(--text-muted);
+}
+.crumb:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.crumb-sep {
+  margin: 0 6px;
+  color: var(--text-faint);
+}
