@@ -9,6 +9,7 @@ import { createConnections } from "../src/connections"
 import { createLog } from "../src/log"
 import { createAgentSide } from "../src/mcp"
 import { toolHash, type Grade, type Tool } from "../src/policy"
+import type { Service } from "../src/services"
 import { firestore, sealed, sqlite } from "../src/store"
 
 const tool = (name: string, annotations?: Tool["annotations"]): Tool => ({
@@ -18,8 +19,11 @@ const tool = (name: string, annotations?: Tool["annotations"]): Tool => ({
   ...(annotations ? { annotations } : {}),
 })
 
-/** Records the calls it gets. With `oauth` it wants an access token, each good until `expire()`. */
-export function upstream(options: { oauth?: boolean; token?: string } = {}) {
+/**
+ * Records the calls it gets. With `oauth` it wants an access token, each good until `expire()`. With `app` it is as
+ * Google: it registers nobody, names more scopes than one wants, and gives a refresh token at the sign-in only.
+ */
+export function upstream(options: { oauth?: boolean; token?: string; app?: { id: string; secret: string } } = {}) {
   const state = {
     tools: [tool("search", { readOnlyHint: true }), tool("save"), tool("trash_page")],
     calls: [] as { name: string; args: unknown }[],
@@ -27,6 +31,7 @@ export function upstream(options: { oauth?: boolean; token?: string } = {}) {
     refresh: "",
     refreshes: 0,
     challenge: "",
+    forms: [] as Record<string, string>[],
     broken: false,
   }
   const handler = createMcpHandler(() => {
@@ -39,8 +44,10 @@ export function upstream(options: { oauth?: boolean; token?: string } = {}) {
     })
     return server
   })
-  const issue = () => {
+  const issue = (renewed = false) => {
     state.access = randomBytes(8).toString("hex")
+    if (options.app && renewed)
+      return Response.json({ access_token: state.access, token_type: "Bearer", expires_in: 3600 })
     state.refresh = randomBytes(8).toString("hex")
     return Response.json({
       access_token: state.access,
@@ -67,21 +74,28 @@ export function upstream(options: { oauth?: boolean; token?: string } = {}) {
       }
       if (!options.oauth) return new Response("", { status: 404 })
       if (url.pathname === "/.well-known/oauth-protected-resource/mcp")
-        return Response.json({ resource: `${url.origin}/mcp`, authorization_servers: [url.origin] })
+        return Response.json({
+          resource: `${url.origin}/mcp`,
+          authorization_servers: [url.origin],
+          ...(options.app ? { scopes_supported: ["all", "read"] } : {}),
+        })
       if (url.pathname === "/.well-known/oauth-authorization-server")
         return Response.json({
           issuer: url.origin,
           authorization_endpoint: `${url.origin}/authorize`,
           token_endpoint: `${url.origin}/token`,
-          registration_endpoint: `${url.origin}/register`,
+          ...(options.app ? {} : { registration_endpoint: `${url.origin}/register` }),
           response_types_supported: ["code"],
           code_challenge_methods_supported: ["S256"],
-          token_endpoint_auth_methods_supported: ["none"],
+          token_endpoint_auth_methods_supported: [options.app ? "client_secret_post" : "none"],
         })
       if (url.pathname === "/register")
         return Response.json({ ...((await req.json()) as object), client_id: "me" }, { status: 201 })
       if (url.pathname === "/token") {
         const form = new URLSearchParams(await req.text())
+        state.forms.push(Object.fromEntries(form))
+        if (options.app && (form.get("client_id") !== options.app.id || form.get("client_secret") !== options.app.secret))
+          return Response.json({ error: "invalid_client" }, { status: 401 })
         if (form.get("grant_type") === "authorization_code") {
           const hash = new Bun.CryptoHasher("sha256").update(form.get("code_verifier") ?? "").digest("base64url")
           return hash === state.challenge ? issue() : Response.json({ error: "invalid_grant" }, { status: 400 })
@@ -91,7 +105,7 @@ export function upstream(options: { oauth?: boolean; token?: string } = {}) {
         if (form.get("refresh_token") !== state.refresh)
           return Response.json({ error: "invalid_grant" }, { status: 400 })
         state.refreshes++
-        return issue()
+        return issue(true)
       }
       return new Response("", { status: 404 })
     },
@@ -99,7 +113,7 @@ export function upstream(options: { oauth?: boolean; token?: string } = {}) {
   return Object.assign(state, { url: `http://127.0.0.1:${http.port}/mcp`, stop: () => http.stop(true) })
 }
 
-export function gateway(checks: { user?: Check; agent?: Check } = {}) {
+export function gateway(checks: { user?: Check; agent?: Check; services?: Service[] } = {}) {
   const emulator = process.env.FIRESTORE_EMULATOR_HOST
   const backend = emulator
     ? firestore({
@@ -110,7 +124,7 @@ export function gateway(checks: { user?: Check; agent?: Check } = {}) {
       })
     : sqlite(":memory:")
   const store = sealed(backend, randomBytes(32))
-  const connections = createConnections({ store, local: true })
+  const connections = createConnections({ store, local: true, services: checks.services })
   const approvals = createApprovals(store, 10)
   const log = createLog(store)
   const parts = { connections, approvals, log }

@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { agentCheck, hubChecks, userCheck, type Check } from "./auth"
 import { env, envList, serve } from "./serve"
+import { servicesOf } from "./services"
 import { createSides } from "./sides"
 import { firestore, metadataToken, sealed, sqlite } from "./store"
 
@@ -52,7 +53,20 @@ const agent = (): Check => {
   if (local) return async () => "local"
   return agentCheck({ audience: env("MCP_AUDIENCE"), emails: emails("AGENT_EMAILS"), platform: process.env.PLATFORM_AUTH === "1" })
 }
-const sides = createSides({ store, local, origin: admin, shared: !hub, hub: hub && { app: env("APP_URL"), admin: hub.admin } })
+const services = servicesOf({
+  google: process.env.GOOGLE_CLIENT_ID
+    ? { id: process.env.GOOGLE_CLIENT_ID, secret: env("GOOGLE_CLIENT_SECRET") }
+    : undefined,
+  openwiki: process.env.OPENWIKI_URL || undefined,
+})
+const sides = createSides({
+  store,
+  local,
+  origin: admin,
+  shared: !hub,
+  hub: hub && { app: env("APP_URL"), admin: hub.admin },
+  services,
+})
 
 function listen(port: number, handle: (req: Request) => Promise<Response>) {
   // Without a sign-in nobody else on the network may reach it.

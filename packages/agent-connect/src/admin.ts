@@ -42,6 +42,10 @@ export function createAdminSide(options: {
 
   async function home(page: Page) {
     const [list, asked] = await Promise.all([connections.list(), approvals.list()])
+    const waits = new Map(await Promise.all(list.map(async (item) => [item.name, await connections.waits(item)] as const)))
+    const picks = connections.services.filter(
+      (service) => !list.some((item) => item.name === service.id || item.url === service.url),
+    )
     const open = asked.filter(approvals.open)
     return page(
       "연결",
@@ -64,14 +68,30 @@ export function createAdminSide(options: {
                   html`<a class="row" href="/connections/${item.name}"
                     ><b>${item.title}</b
                     ><span
-                      >${host(item.url)}${item.disabled ? " · 꺼짐" : ""}${item.readOnly ? " · 읽기 전용" : ""}</span
+                      >${host(item.url)}${waits.get(item.name) ? " · 로그인 필요" : ""}${item.disabled ? " · 꺼짐" : ""}${item.readOnly ? " · 읽기 전용" : ""}</span
                     ></a
                   >`,
               )
-            : html`<p>아직 연결이 없어요. 아래에서 첫 MCP 서버를 추가하세요.</p>`}
+            : html`<p>아직 연결이 없어요. 아래에서 쓰는 서비스를 고르세요.</p>`}
         </section>
-        <section>
-          <h2>연결 추가</h2>
+        ${picks.length
+          ? html`<section>
+              <h2>서비스 연결</h2>
+              ${picks.map(
+                (item) =>
+                  html`<div class="row">
+                    <div><b>${item.title}</b><br /><span>${item.about}${item.readOnly ? " 읽기만 해요." : " 쓰기는 매번 물어봐요."}</span></div>
+                    ${item.missing
+                      ? html`<span>관리자가 앱을 등록하면 쓸 수 있어요</span>`
+                      : html`<form method="post" action="/connections">
+                          <button name="service" value="${item.id}" aria-label="${item.title} 연결">연결</button>
+                        </form>`}
+                  </div>`,
+              )}
+            </section>`
+          : ""}
+        <details>
+          <summary>주소로 직접 추가</summary>
           <form method="post" action="/connections">
             <label
               >이름<input
@@ -106,7 +126,7 @@ export function createAdminSide(options: {
             <label class="in"><input type="checkbox" name="broker" /> 증권 계좌 연결 (읽기 전용, 주문 도구 차단)</label>
             <button>추가</button>
           </form>
-        </section>
+        </details>
         <p><a href="/log">연결 기록 보기</a></p>`,
     )
   }
@@ -265,11 +285,26 @@ export function createAdminSide(options: {
     )
   }
 
+  async function login(page: Page, connection: Connection) {
+    const url = await connections.login(connection.name, `${options.origin}/oauth/callback`)
+    const service = connections.serviceOf(connection)
+    const res = page(
+      "로그인",
+      html`<p><b>${url.host}</b>에서 로그인하고 돌아와요. 아는 주소인지 확인하세요.</p>
+        <a class="button" href="${url.href}" rel="noreferrer">${url.host}로 가기</a>`,
+    )
+    // The address comes from the server, so the user sees where it leads, unless it is where the service is known to
+    // sign people in. No redirect: the page's form-action would stop it.
+    if (service && (!service.signIn || service.signIn === url.host)) res.headers.set("refresh", `0;url=${url.href}`)
+    return res
+  }
+
   async function change(page: Page, req: Request, path: string[], user: string) {
     const form = await req.formData()
     const text = (key: string) => String(form.get(key) ?? "")
     const [section, name = "", action] = path
     if (section === "connections" && !name) {
+      if (form.has("service")) return login(page, await connections.addService(text("service")))
       const kind = text("auth")
       if (kind === "token" && !text("token").trim()) throw new Refused("토큰을 넣어 주세요.")
       const added = await connections.add({
@@ -290,15 +325,7 @@ export function createAdminSide(options: {
       const connection = await connections.get(name)
       if (!connection) return missing(page)
       const back = `/connections/${name}`
-      if (action === "login") {
-        const url = await connections.login(name, `${options.origin}/oauth/callback`)
-        // A link and no redirect: the address comes from the server, so the user sees where it leads.
-        return page(
-          "로그인",
-          html`<p><b>${url.host}</b>에서 로그인하고 돌아와요. 아는 주소인지 확인하세요.</p>
-            <a class="button" href="${url.href}" rel="noreferrer">${url.host}로 가기</a>`,
-        )
-      }
+      if (action === "login") return login(page, connection)
       if (action === "enable" || action === "disable") {
         await connections.update(name, (item) => ({ ...item, disabled: action === "disable" }))
         return to(back)

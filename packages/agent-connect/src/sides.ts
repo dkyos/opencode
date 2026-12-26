@@ -5,14 +5,22 @@ import type { Check } from "./auth"
 import { createConnections } from "./connections"
 import { createLog } from "./log"
 import { createAgentSide } from "./mcp"
+import type { Service } from "./services"
 import { partOf, type Store } from "./store"
 
-export function createSides(options: { store: Store; local: boolean; origin: string; shared: boolean; hub?: AdminHub }) {
-  const { local, origin } = options
+export function createSides(options: {
+  store: Store
+  local: boolean
+  origin: string
+  shared: boolean
+  hub?: AdminHub
+  services?: Service[]
+}) {
+  const { local, origin, services } = options
   const make = (owner: string) => {
     const store = options.shared ? options.store : partOf(options.store, owner)
     const parts = {
-      connections: createConnections({ store, local }),
+      connections: createConnections({ store, local, services }),
       approvals: createApprovals(store),
       log: createLog(store),
     }

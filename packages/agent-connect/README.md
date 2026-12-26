@@ -14,6 +14,19 @@ With a hub ([agent-hub](../agent-hub)) everybody has connections of their own, a
 hub's: it signs people in and passes on what they ask for, with a token that says who it is. A cell's token does not open
 them, so an agent cannot approve its own writes.
 
+## Services
+
+The list of services (`src/services.ts`) connects one with a click: the address, the scopes and the app are known, and the
+browser goes on to the sign-in. Any other server is added by its address.
+
+- Notion, Linear and Atlassian register the gateway by themselves. Google does not: the operator makes an OAuth client
+  (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), and until then Calendar and Drive are shown but cannot be connected.
+  `OPENWIKI_URL` adds an OpenWiki.
+- The operator's client is kept out of people's records, and its secret goes to Google's token address only.
+- Calendar and Drive are read-only: no scope that writes is asked for. Tools of theirs that are known to read count as
+  confirmed after the sign-in, unless the user graded them before or they changed since. At the other services every tool
+  waits for the user.
+
 ## Tools
 
 | Grade | |

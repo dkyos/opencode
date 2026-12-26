@@ -10,6 +10,7 @@ p{margin:0 0 12px}small,.where,.tool p,.row span{color:var(--soft);font-size:14p
 code,pre{font:13px/1.55 ui-monospace,Menlo,monospace}code{background:var(--panel);padding:1px 5px;border-radius:4px}
 pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0;white-space:pre-wrap;max-height:50vh;overflow:auto}
 .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;padding:12px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+div.row{flex-wrap:nowrap;align-items:center}.row form{margin:0;flex:none}
 .wait{border:2px solid var(--warn);border-radius:12px;padding:4px 16px 8px}.wait h2{margin:10px 0}
 form label{display:block;margin:0 0 14px;font-weight:600}form small{display:block;font-weight:400}
 label.in{display:flex;gap:8px;align-items:center;font-weight:400;min-height:32px;margin:0 0 6px}

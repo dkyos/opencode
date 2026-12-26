@@ -18,7 +18,8 @@ import {
 } from "@modelcontextprotocol/client"
 import { randomBytes } from "node:crypto"
 import { guarded, reachable } from "./net"
-import { digest, isBroker, toolHash, type Grade, type Rules, type Tool } from "./policy"
+import { digest, isBroker, suggest, toolHash, type Grade, type Rules, type Tool } from "./policy"
+import { lasting, type Service } from "./services"
 import type { Store } from "./store"
 
 export type Connection = Rules & {
@@ -28,6 +29,8 @@ export type Connection = Rules & {
   auth: "oauth" | "token" | "none"
   disabled: boolean
   created: number
+  /** Connected from the list of services, which has its app and scope. */
+  service?: string
 }
 type Secret = {
   token?: string
@@ -67,8 +70,8 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,40}$/
 
 export type Connections = ReturnType<typeof createConnections>
 
-export function createConnections(options: { store: Store; local?: boolean }) {
-  const { store, local } = options
+export function createConnections(options: { store: Store; local?: boolean; services?: Service[] }) {
+  const { store, local, services = [] } = options
   const fetcher = guarded(local)
 
   const get = async (name: string) =>
@@ -88,7 +91,7 @@ export function createConnections(options: { store: Store; local?: boolean }) {
   const update = (name: string, change: (connection: Connection) => Connection) =>
     edit<Connection>("connections", name, change)
 
-  async function add(input: NewConnection) {
+  async function add(input: NewConnection, service?: string) {
     const name = input.name.trim().toLowerCase()
     const url = URL.parse(input.url.trim())
     if (!NAME.test(name)) throw new Refused("이름은 영문 소문자, 숫자, -, _로 41자까지 쓸 수 있어요.")
@@ -106,6 +109,7 @@ export function createConnections(options: { store: Store; local?: boolean }) {
       disabled: false,
       created: Date.now(),
       tools: {},
+      ...(service ? { service } : {}),
     }
     if (await store.get("connections", name)) throw new Refused("같은 이름의 연결이 이미 있어요.")
     const client_id = input.clientID?.trim()
@@ -121,6 +125,22 @@ export function createConnections(options: { store: Store; local?: boolean }) {
     return connection
   }
 
+  /** One of the list. A sign-in that was not finished goes on with the connection it made. */
+  async function addService(id: string) {
+    const service = services.find((item) => item.id === id && !item.missing)
+    if (!service) throw new Refused("아직 쓸 수 없는 서비스예요.")
+    const found = await get(id)
+    if (found && found.service !== id) throw new Refused("같은 이름의 연결이 이미 있어요.")
+    if (found) return found
+    return add({ name: id, title: service.title, url: service.url, oauth: true, readOnly: service.readOnly }, id)
+  }
+
+  const serviceOf = (connection: Connection) => services.find((item) => item.id === connection.service)
+
+  /** Whether the user has yet to sign in. */
+  const waits = async (connection: Connection) =>
+    connection.auth === "oauth" && !(await store.get<Secret>("secrets", connection.name))?.data.tokens
+
   /** The connection goes first: without it nothing uses the rest. */
   async function remove(name: string) {
     for (const collection of ["connections", "secrets", "catalogs", "locks"]) await store.remove(collection, name)
@@ -130,11 +150,14 @@ export function createConnections(options: { store: Store; local?: boolean }) {
 
   /** `login` is given while the user signs in; without it a server that asks for one ends in NeedsLogin. */
   async function provider(
-    name: string,
+    { name, service: id }: Connection,
     login?: { redirect: string; state: string; open: (url: URL) => void },
   ): Promise<OAuthClientProvider> {
     const found = await store.get<Secret>("secrets", name)
     if (!found) throw new Refused("없는 연결이에요.")
+    const service = services.find((item) => item.id === id)
+    const app = service?.client
+    if (id && (!service || service.missing)) throw new Refused("관리자가 이 서비스의 앱을 등록해야 해요.")
     let secret = found.data
     const save = async (part: Partial<Secret>) => {
       secret = await edit<Secret>("secrets", name, (data) => ({ ...data, ...part }))
@@ -148,16 +171,19 @@ export function createConnections(options: { store: Store; local?: boolean }) {
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         token_endpoint_auth_method: secret.client?.client_secret ? "client_secret_post" : "none",
-        ...(secret.scope ? { scope: secret.scope } : {}),
       },
       ...(login ? { state: () => login.state } : {}),
-      clientInformation: () => secret.client ?? secret.registration,
-      saveClientInformation: (registration) => save({ registration }),
+      clientInformation: () => app ?? secret.client ?? secret.registration,
+      // The operator's app stays out of people's records, and goes to no other issuer.
+      saveClientInformation: (registration) => {
+        if (app) throw new Refused("등록한 앱과 다른 곳에서 로그인하려고 해요.")
+        return save({ registration })
+      },
       tokens: () => secret.tokens,
       saveTokens: (tokens) => save({ tokens }),
       redirectToAuthorization(url) {
         if (!login) throw new NeedsLogin()
-        login.open(url)
+        login.open(lasting(url))
       },
       saveCodeVerifier: (verifier) => save({ verifier }),
       codeVerifier: () => secret.verifier ?? "",
@@ -173,6 +199,10 @@ export function createConnections(options: { store: Store; local?: boolean }) {
     }
   }
 
+  /** What was asked for by hand or by the list. The SDK would ask for all the server has when it is not told. */
+  const scopeOf = async (connection: Connection) =>
+    serviceOf(connection)?.scope ?? (await store.get<Secret>("secrets", connection.name))?.data.scope
+
   /** The address where the user signs in. */
   async function login(name: string, redirect: string) {
     const connection = await get(name)
@@ -187,8 +217,9 @@ export function createConnections(options: { store: Store; local?: boolean }) {
     }))
     const state = randomBytes(32).toString("base64url")
     let address: URL | undefined
-    await auth(await provider(name, { redirect, state, open: (url) => void (address = url) }), {
+    await auth(await provider(connection, { redirect, state, open: (url) => void (address = url) }), {
       serverUrl: connection.url,
+      scope: await scopeOf(connection),
       fetchFn: fetcher,
       forceReauthorization: true,
     })
@@ -210,15 +241,31 @@ export function createConnections(options: { store: Store; local?: boolean }) {
     if (!connection || !authorizationCode)
       throw new Refused(`로그인하지 못했어요: ${params.get("error_description") ?? params.get("error") ?? "취소됨"}`)
     const secret = (await store.get<Secret>("secrets", name))?.data
-    const signIn = await provider(name, { redirect: secret?.redirect ?? "", state: "", open: () => {} })
+    const signIn = await provider(connection, { redirect: secret?.redirect ?? "", state: "", open: () => {} })
     const result = await auth(signIn, {
       serverUrl: connection.url,
       authorizationCode,
+      scope: await scopeOf(connection),
       iss: params.get("iss") ?? undefined,
       fetchFn: fetcher,
     })
     if (result !== "AUTHORIZED") throw new Refused("로그인하지 못했어요. 다시 시도해 주세요.")
+    // The page shows it when the tools cannot be had; the sign-in is good all the same.
+    await gradeReads(connection).catch((err: Error) => console.error(`${name}: ${err.message}`))
     return name
+  }
+
+  /** Lets the known reads of a service run. What the user decided stays, and a tool that changed waits for them. */
+  async function gradeReads(connection: Connection) {
+    const reads = serviceOf(connection)?.reads ?? []
+    if (!reads.length) return
+    const known = (await tools(connection)).filter(
+      (tool) => reads.includes(tool.name) && suggest(tool) === "read" && !Object.hasOwn(connection.tools, tool.name),
+    )
+    await grade(
+      connection.name,
+      known.map((tool) => ({ tool: tool.name, hash: toolHash(tool), grade: "read" })),
+    )
   }
 
   async function locked<T>(name: string, run: () => Promise<T>) {
@@ -257,7 +304,11 @@ export function createConnections(options: { store: Store; local?: boolean }) {
         await locked(connection.name, async () => {
           // Another call may have renewed it meanwhile.
           if ((await read()) !== used) return
-          const result = await auth(await provider(connection.name), { serverUrl: connection.url, fetchFn: fetcher })
+          const result = await auth(await provider(connection), {
+            serverUrl: connection.url,
+            scope: await scopeOf(connection),
+            fetchFn: fetcher,
+          })
           if (result !== "AUTHORIZED") throw new NeedsLogin()
         })
       },
@@ -338,5 +389,5 @@ export function createConnections(options: { store: Store; local?: boolean }) {
     })
   }
 
-  return { get, list, add, remove, update, login, finish, tools, seen, offered, call, grade }
+  return { services, get, list, add, addService, serviceOf, waits, remove, update, login, finish, tools, seen, offered, call, grade }
 }
