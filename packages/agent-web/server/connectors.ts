@@ -16,6 +16,7 @@
  */
 import type { OpenCodeClient } from "@opencode/client"
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { fail } from "./answers"
 
 export const CONNECTORS = "/agent-api/connectors"
 const CALLBACK = `${CONNECTORS}/callback`
@@ -245,7 +246,6 @@ const redirectTo = (origin: string): OAuth => ({
   callback_port: new URL(origin).port ? 19_876 : undefined,
 })
 
-const fail = (status: number, error: string) => Response.json({ error }, { status })
 
 /** Back to the app, which opens the connector settings. */
 const back = (name = "") =>

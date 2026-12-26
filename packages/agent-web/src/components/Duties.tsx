@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import type { Duties, Duty, Lesson, Task, TaskState } from "../../server/duties"
-import type { Wakes } from "../../server/flows"
-import { agentApi, recount, whileShown } from "../agentApi"
+import type { Wakes } from "../../server/schedule"
+import { agentApi, recount } from "../agentApi"
 import { errorText } from "../api"
 import { headline, plain } from "../plain"
-import { ScheduleField, time, WaitCard, when } from "./Flows"
+import { useAgentData } from "../useAgentData"
+import { time, when } from "../when"
+import { FormDialog } from "./FormDialog"
+import { ScheduleField } from "./ScheduleField"
+import { Starters } from "./Starters"
+import { WaitCard } from "./WaitCard"
 
 const STATES: Record<TaskState, string> = {
   ...{ todo: "대기", working: "진행 중", review: "승인 대기", question: "답 기다림" },
@@ -59,30 +64,10 @@ const TEMPLATES: Draft[] = [
 
 /** Agents that find their work themselves. What they need from the user comes first. */
 export function DutyPage() {
-  const [data, setData] = useState<Duties>()
-  const [error, setError] = useState<string>()
-  const [busy, setBusy] = useState(false)
+  const { data, setData, error, setError, busy, setBusy, run } = useAgentData<Duties>("duties", (now) =>
+    now.duties.some((duty) => duty.shift || duty.tasks.some((task) => task.state === "working")),
+  )
   const [draft, setDraft] = useState<Draft>()
-
-  /** Whether it worked. */
-  const run = useCallback(async (path = "", method = "GET", body?: object) => {
-    setBusy(true)
-    setError(undefined)
-    try {
-      setData(await agentApi<Duties>(`duties${path}`, method, body))
-      return true
-    } catch (err) {
-      setError(errorText(err))
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }, [])
-  useEffect(() => void run(), [run])
-  const going = data?.duties.some((duty) => duty.shift || duty.tasks.some((task) => task.state === "working"))
-  useEffect(() => {
-    return whileShown(() => void agentApi<Duties>("duties").then(setData, () => {}), going ? 3000 : 20_000)
-  }, [going])
 
   async function decide(id: string, body: object) {
     setBusy(true)
@@ -130,24 +115,7 @@ export function DutyPage() {
           />
         ))}
         {data && !data.duties.length ? (
-          <>
-            <h2 className="flow-head">이런 일을 맡겨 보세요</h2>
-            <div className="project-grid">
-              {TEMPLATES.map((item) => (
-                <article key={item.name} className="project-card style-card">
-                  <header>
-                    <span className="project-name">{item.name}</span>
-                  </header>
-                  <p className="style-prompt">{item.goal}</p>
-                  <footer>
-                    <button className="btn ghost" onClick={() => setDraft(item)}>
-                      살펴보기
-                    </button>
-                  </footer>
-                </article>
-              ))}
-            </div>
-          </>
+          <Starters title="이런 일을 맡겨 보세요" items={TEMPLATES} about={(item) => item.goal} onPick={setDraft} />
         ) : null}
       </div>
       {draft ? (
@@ -388,85 +356,44 @@ function DutyDialog({ initial, most, wakes, onSaved, onDelete, onClose }: {
   onClose: () => void
 }) {
   const [draft, setDraft] = useState(initial)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
   const valid = draft.name.trim() && draft.goal.trim() && (!draft.schedule || draft.schedule.days.length)
-  const close = () => {
-    if (draft === initial || confirm("저장하지 않은 내용이 사라져요. 닫을까요?")) onClose()
-  }
-  async function save() {
-    if (!valid || busy) return
-    setBusy(true)
-    setError(undefined)
-    try {
-      const { id, name, goal, guide, schedule, limit } = draft
-      // The agent may have written new notes meanwhile; they are sent only when they were changed here.
-      const notes = draft.notes === initial.notes ? {} : { notes: draft.notes }
-      onSaved(await agentApi<Duties>(id ? `duties/${id}` : "duties", id ? "PATCH" : "POST", { name, goal, guide, schedule, limit, ...notes }))
-    } catch (err) {
-      setError(errorText(err))
-      setBusy(false)
-    }
-  }
-  const title = draft.id ? "에이전트 편집" : "새 에이전트"
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-      onKeyDown={(e) => e.key === "Escape" && !e.nativeEvent.isComposing && close()}
+    <FormDialog
+      title={draft.id ? "에이전트 편집" : "새 에이전트"}
+      changed={draft !== initial}
+      valid={Boolean(valid)}
+      onSave={async () => {
+        const { id, name, goal, guide, schedule, limit } = draft
+        // The agent may have written new notes meanwhile; they are sent only when they were changed here.
+        const notes = draft.notes === initial.notes ? {} : { notes: draft.notes }
+        onSaved(await agentApi<Duties>(id ? `duties/${id}` : "duties", id ? "PATCH" : "POST", { name, goal, guide, schedule, limit, ...notes }))
+      }}
+      onDelete={onDelete}
+      onClose={onClose}
     >
-      <form
-        className="modal connector-form"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
-        <header className="modal-head">
-          <h2>{title}</h2>
-        </header>
+      <label>
+        이름
+        <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={60} placeholder="예: 위키 관리" autoFocus />
+      </label>
+      <label>
+        목표
+        <textarea value={draft.goal} onChange={(e) => setDraft({ ...draft, goal: e.target.value })} rows={4} maxLength={2000} placeholder="어떤 상태가 되면 좋을까요? 방법은 적지 않아도 돼요" />
+      </label>
+      <label>
+        지킬 것 (선택)
+        <textarea value={draft.guide} onChange={(e) => setDraft({ ...draft, guide: e.target.value })} rows={4} maxLength={4000} placeholder="예: 영업팀 문서만 본다. 고치기 전에 먼저 묻는다" />
+      </label>
+      {draft.notes ? (
         <label>
-          이름
-          <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={60} placeholder="예: 위키 관리" autoFocus />
+          에이전트의 메모
+          <textarea value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} rows={4} maxLength={4000} />
         </label>
-        <label>
-          목표
-          <textarea value={draft.goal} onChange={(e) => setDraft({ ...draft, goal: e.target.value })} rows={4} maxLength={2000} placeholder="어떤 상태가 되면 좋을까요? 방법은 적지 않아도 돼요" />
-        </label>
-        <label>
-          지킬 것 (선택)
-          <textarea value={draft.guide} onChange={(e) => setDraft({ ...draft, guide: e.target.value })} rows={4} maxLength={4000} placeholder="예: 영업팀 문서만 본다. 고치기 전에 먼저 묻는다" />
-        </label>
-        {draft.notes ? (
-          <label>
-            에이전트의 메모
-            <textarea value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} rows={4} maxLength={4000} />
-          </label>
-        ) : null}
-        <label>
-          하루 비용 한도 (달러, 최대 {most})
-          <input type="number" required min={0.1} max={most} step={0.1} value={draft.limit} onChange={(e) => setDraft({ ...draft, limit: Number(e.target.value) })} />
-        </label>
-        <ScheduleField wakes={wakes} schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
-        {error ? <div className="error-box">{error}</div> : null}
-        <div className="modal-actions">
-          {onDelete ? (
-            <button type="button" className="btn ghost danger" onClick={onDelete}>
-              삭제
-            </button>
-          ) : null}
-          <span className="spacer" />
-          <button type="button" className="btn ghost" onClick={close}>
-            취소
-          </button>
-          <button className="btn primary" disabled={!valid || busy}>
-            저장
-          </button>
-        </div>
-      </form>
-    </div>
+      ) : null}
+      <label>
+        하루 비용 한도 (달러, 최대 {most})
+        <input type="number" required min={0.1} max={most} step={0.1} value={draft.limit} onChange={(e) => setDraft({ ...draft, limit: Number(e.target.value) })} />
+      </label>
+      <ScheduleField wakes={wakes} schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
+    </FormDialog>
   )
 }

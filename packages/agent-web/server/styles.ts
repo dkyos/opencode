@@ -16,6 +16,7 @@
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { fail } from "./answers"
 
 export const STYLES = "/agent-api/styles"
 const FILE = "agent-styles.json"
@@ -177,5 +178,3 @@ export function createStyles(data: string, language = process.env.AGENT_LANGUAGE
       return fail(500, "스타일을 읽거나 저장하지 못했어요.")
     })
 }
-
-const fail = (status: number, error: string) => Response.json({ error }, { status })

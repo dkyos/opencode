@@ -15,7 +15,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { createFlows } from "./flows"
 import { sayings } from "./search"
-import { fail, Refused, replace, take } from "./suggestions"
+import { Refused, respond } from "./answers"
+import { replace, take } from "./suggestions"
 
 export const MEMORY = "/agent-api/memory"
 const MAX_TEXT = 500
@@ -192,15 +193,8 @@ export function createMemory(data: string, flows?: () => Pick<ReturnType<typeof 
   }
 
   return (req: Request, url: URL) =>
-    route(req, url).then(
-      () => {
-        const { run, note } = harvest()
-        return Response.json({ memories: read(), looking: Boolean(run), ...(note ? { note } : {}) } satisfies Memories, { headers: { "cache-control": "no-store" } })
-      },
-      (err: Error) => {
-        if (err instanceof Refused) return fail(400, err.message)
-        console.error(`memory: ${err.message}`)
-        return fail(500, "기억을 읽거나 저장하지 못했어요.")
-      },
-    )
+    respond("memory", "기억을 읽거나 저장하지 못했어요.", route(req, url), (): Memories => {
+      const { run, note } = harvest()
+      return { memories: read(), looking: Boolean(run), ...(note ? { note } : {}) }
+    })
 }

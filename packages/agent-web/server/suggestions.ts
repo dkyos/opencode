@@ -38,7 +38,3 @@ export function replace(file: string, text: string) {
   writeFileSync(`${file}.new`, text)
   renameSync(`${file}.new`, file)
 }
-
-export const fail = (status: number, error: string) => Response.json({ error }, { status })
-/** For the user to read as it is. */
-export class Refused extends Error {}

@@ -1,18 +1,10 @@
 import { useEffect, useState } from "react"
 import type { Style, Styles } from "../../server/styles"
+import { agentApi } from "../agentApi"
 import { errorText } from "../api"
+import { FormDialog } from "./FormDialog"
 
-const API = "/agent-api/styles"
-
-async function call(path = "", method = "GET", body?: object): Promise<Styles> {
-  const res = await fetch(API + path, {
-    method,
-    ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}),
-  })
-  const data = (await res.json().catch(() => ({}))) as Styles & { error?: string }
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-  return data
-}
+const call = (path = "", method = "GET", body?: object) => agentApi<Styles>(`styles${path}`, method, body)
 
 type Draft = { id?: string; name: string; prompt: string }
 
@@ -140,74 +132,44 @@ function StyleDialog({ initial, active, onSaved, onClose }: {
 }) {
   const [name, setName] = useState(initial.name)
   const [prompt, setPrompt] = useState(initial.prompt)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
   const valid = Boolean(name.trim() && prompt.trim())
-  const close = () => {
-    if ((name === initial.name && prompt === initial.prompt) || confirm("저장하지 않은 내용이 사라져요. 닫을까요?")) onClose()
-  }
-  async function save(use: boolean) {
-    if (!valid || busy) return
-    setBusy(true)
-    setError(undefined)
-    try {
-      onSaved(await call(initial.id ? `/${initial.id}` : "", initial.id ? "PATCH" : "POST", { name, prompt, use }))
-    } catch (err) {
-      setError(errorText(err))
-      setBusy(false)
-    }
-  }
-  const title = initial.id ? "스타일 편집" : "새 스타일"
+  const save = async (use: boolean) =>
+    onSaved(await call(initial.id ? `/${initial.id}` : "", initial.id ? "PATCH" : "POST", { name, prompt, use }))
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-      onKeyDown={(e) => e.key === "Escape" && !e.nativeEvent.isComposing && close()}
-    >
-      <form
-        className="modal connector-form"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save(active)
-        }}
-      >
-        <header className="modal-head">
-          <h2>{title}</h2>
-        </header>
-        <label>
-          이름
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 친구처럼" autoFocus maxLength={40} />
-        </label>
-        <label>
-          프롬프트
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            rows={12}
-            maxLength={8000}
-            placeholder={"말투, 길이, 형식 등을 적어 주세요.\n예: 반말로 짧게 답하고, 비교할 때는 표를 써 줘."}
-          />
-          <small className="style-count">{prompt.length.toLocaleString("ko-KR")} / 8,000자</small>
-        </label>
-        {error ? <div className="error-box">{error}</div> : null}
-        <div className="modal-actions">
-          <span className="spacer" />
-          <button type="button" className="btn ghost" onClick={close}>
-            취소
-          </button>
-          <button className={`btn ${active ? "primary" : "ghost"}`} disabled={!valid || busy}>
+    <FormDialog
+      title={initial.id ? "스타일 편집" : "새 스타일"}
+      changed={name !== initial.name || prompt !== initial.prompt}
+      valid={valid}
+      onSave={() => save(active)}
+      onClose={onClose}
+      actions={(run, disabled) => (
+        <>
+          <button className={`btn ${active ? "primary" : "ghost"}`} disabled={disabled}>
             저장
           </button>
           {active ? null : (
-            <button type="button" className="btn primary" disabled={!valid || busy} onClick={() => void save(true)}>
+            <button type="button" className="btn primary" disabled={disabled} onClick={() => run(() => save(true))}>
               저장하고 사용
             </button>
           )}
-        </div>
-      </form>
-    </div>
+        </>
+      )}
+    >
+      <label>
+        이름
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 친구처럼" autoFocus maxLength={40} />
+      </label>
+      <label>
+        프롬프트
+        <textarea
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          rows={12}
+          maxLength={8000}
+          placeholder={"말투, 길이, 형식 등을 적어 주세요.\n예: 반말로 짧게 답하고, 비교할 때는 표를 써 줘."}
+        />
+        <small className="style-count">{prompt.length.toLocaleString("ko-KR")} / 8,000자</small>
+      </label>
+    </FormDialog>
   )
 }
