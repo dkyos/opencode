@@ -6,10 +6,8 @@
  *   PORT+2    what the cells and the connection gateway call
  *   PORT+3    the connection gateway (packages/agent-connect), where people connect their servers; its calls are on PORT+4
  *
- * RELAY names the model services, as {"google-vertex":{"kind":"vertex","project":"…"}} or {"name":{"kind":"openai",
- * "url":"…/v1","key":"NAME_OF_ENV","name":"…","models":{"id":{"name":"…","cost":{"input":1,"output":2}}}}}, and MODELS the
- * "provider/model" people may use: every one with a price when it is empty. Vertex is called with gcloud's application
- * default credentials.
+ * The models are set as models.ts tells; Vertex is called with gcloud's application default credentials. On Cloud Run the hub
+ * is cloud.ts.
  */
 import { sealed, sqlite } from "@opencode/agent-connect/store"
 import { randomBytes } from "node:crypto"
@@ -22,11 +20,11 @@ import { localCells } from "./cells"
 import { createFront, type Check } from "./front"
 import { createKeys, newKey } from "./keys"
 import { createMembers } from "./members"
+import { cellEnv, relayOf } from "./models"
 import { createObjects } from "./objects"
-import { createPrices, type Price } from "./prices"
-import { createRelay, type Provider } from "./relay"
 import { createService, MAX_STATE } from "./service"
 import { createUsage } from "./usage"
+import { createWakes } from "./wakes"
 
 if (process.env.K_SERVICE) throw new Error("this has no real sign-in and must not run on Cloud Run")
 const port = Number(process.env.PORT ?? 8100)
@@ -57,15 +55,6 @@ const objects = createObjects(join(data, "state"))
 const usage = createUsage(store)
 const audit = createAudit(store)
 
-type Named =
-  | { kind: "vertex"; project: string; location?: string; url?: string }
-  | { kind: "openai"; url: string; key?: string; name?: string; models: Record<string, { name?: string; cost: Price }> }
-const relayed = JSON.parse(process.env.RELAY || "{}") as Record<string, Named>
-const list = (name: string) =>
-  (process.env[name] ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
 let gcloud: { token: Promise<string>; until: number } | undefined
 const vertexToken = () => {
   if (!gcloud || gcloud.until < Date.now()) {
@@ -78,86 +67,20 @@ const vertexToken = () => {
   }
   return gcloud.token
 }
-const providers = Object.fromEntries(
-  Object.entries(relayed).map(([id, item]): [string, Provider] => [
-    id,
-    item.kind === "vertex"
-      ? {
-          ...item,
-          location: item.location ?? "global",
-          token: process.env.VERTEX_TOKEN ? async () => process.env.VERTEX_TOKEN! : vertexToken,
-        }
-      : { ...item, token: async () => (item.key ? (process.env[item.key] ?? "") : "") },
-  ]),
-)
-const auto = process.env.AUTO_MODELS ?? ""
-const relay = createRelay({
-  providers,
-  models: list("MODELS").length
-    ? [
-        ...new Set([
-          ...list("MODELS"),
-          ...(auto
-            ? auto
-                .slice(auto.indexOf("/") + 1)
-                .split(",")
-                .map((id) => `${auto.split("/")[0]}/${id.trim()}`)
-            : []),
-        ]),
-      ]
-    : [],
-  prices: createPrices({
-    file: join(data, "models.json"),
-    own: Object.fromEntries(
-      Object.entries(relayed).flatMap(([id, item]) =>
-        item.kind === "openai"
-          ? [[id, Object.fromEntries(Object.entries(item.models).map(([name, model]) => [name, model.cost]))]]
-          : [],
-      ),
-    ),
-  }),
+const relay = relayOf({
+  token: process.env.VERTEX_TOKEN ? async () => process.env.VERTEX_TOKEN! : vertexToken,
+  file: join(data, "models.json"),
   usage,
   audit,
 })
 const SERVICE = `http://127.0.0.1:${port + 2}`
-/** The same services as opencode is to know them: at the hub, with the cell's key. */
-const models = Object.fromEntries(
-  Object.entries(relayed).map(([id, item]) => {
-    const [baseURL, key] = [`${SERVICE}/models/${id}`, "{env:STATE_ACCESS_TOKEN}"]
-    if (item.kind === "vertex")
-      return [id, { settings: { baseURL, accessToken: key, project: "hub", location: "global" } }]
-    return [
-      id,
-      {
-        name: item.name ?? id,
-        package: "@opencode/ai/providers/openai-compatible",
-        settings: { baseURL, apiKey: key },
-        models: item.models,
-      },
-    ]
-  }),
-)
 
 const cells = localCells({
   root: join(data, "cells"),
   runtime: process.env.RUNTIME_DIR ?? join(data, "runtime"),
   members,
-  service: SERVICE,
   open: keys.open,
-  env: {
-    HUB_ADMIN_URL: at(1),
-    CONNECT_URL: at(4),
-    HUB_MODELS: JSON.stringify(models),
-    AUTO_MODELS: auto,
-    MODELS: process.env.MODELS ?? "",
-    DEFAULT_MODEL: process.env.DEFAULT_MODEL ?? "",
-    // Further ones, named by the person who starts this.
-    ...Object.fromEntries(
-      (process.env.CELL_ENV ?? "")
-        .split(",")
-        .flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])),
-    ),
-  },
+  env: cellEnv({ service: SERVICE, admin: at(1), connect: at(4) }),
 })
 
 const LOGIN = "hub_login"
@@ -226,7 +149,10 @@ listen(1, async (req) => {
   if (req.method === "POST") await links()
   return res
 })
-listen(2, createService({ members, objects, keys, serviceKey, relay, usage }))
+const wakes = createWakes({ store, members, keys, reach: async (id) => ({ url: await cells.start(id) }) })
+// Runs go on after the tick; Cloud Scheduler calls it every five minutes instead.
+setInterval(() => void wakes.tick(0).catch((err: Error) => console.error(`wakes: ${err.message}`)), 15_000)
+listen(2, createService({ members, objects, keys, serviceKey, relay, usage, wakes, url: SERVICE }))
 await links()
 
 const connect = Bun.spawn([process.execPath, "run", join(import.meta.dir, "../../agent-connect/src/main.ts")], {

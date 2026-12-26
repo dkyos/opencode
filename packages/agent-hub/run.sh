@@ -5,7 +5,9 @@
 #   ./run.sh runtime   build what a cell runs (opencode, gateway, plugin, UI) into .data/runtime
 #   ./run.sh dev       the hub on http://localhost:8100; sign in with a link from .data/links.txt
 #                      ADMIN_EMAILS names the first admins, RELAY, MODELS, AUTO_MODELS and
-#                      DEFAULT_MODEL the models (src/main.ts), CELL_ENV further variables the cells get
+#                      DEFAULT_MODEL the models (src/models.ts), CELL_ENV further variables the cells get
+#
+# On Google Cloud: deploy/setup.sh plan shows what there would be; it changes nothing.
 
 set -euo pipefail
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import type { Flow, Flows, Run, Schedule, Step } from "../../server/flows"
+import type { Flow, Flows, Run, Schedule, Step, Wakes } from "../../server/flows"
 import { agentApi, recount } from "../agentApi"
 import { errorText } from "../api"
 import { plain } from "../plain"
@@ -259,7 +259,7 @@ export function WaitCard({ run, from, busy, onDecide }: {
 export function ScheduleField({ schedule, wakes, onChange }: {
   schedule: Schedule | null
   /** Hours at which the app wakes by itself. */
-  wakes: number[]
+  wakes: Wakes
   onChange: (schedule: Schedule | null) => void
 }) {
   return (
@@ -291,7 +291,9 @@ export function ScheduleField({ schedule, wakes, onChange }: {
           })}
           <input type="time" required value={schedule.time} aria-label="시각" onChange={(e) => onChange({ ...schedule, time: e.target.value })} />
           <small className="field-hint">
-            {wakes.length
+            {wakes === "any"
+              ? "앱이 꺼져 있어도 제시간에 시작해요. 몇 분 늦을 수 있어요."
+              : wakes.length
               ? `${wakes.map((hour) => `${hour}시`).join(", ")}로 맞추면 제시간에 시작해요. 다른 시각은 늦게 시작할 수 있어요.`
               : "앱이 꺼져 있으면 다음에 앱을 열 때 시작해요."}
           </small>
@@ -339,7 +341,7 @@ const allowed = (before?: Step["type"]): Step["type"][] =>
 
 function FlowDialog({ initial, wakes, onSaved, onDelete, onClose }: {
   initial: Draft
-  wakes: number[]
+  wakes: Wakes
   onSaved: (flows: Flows) => void
   onDelete?: () => void
   onClose: () => void

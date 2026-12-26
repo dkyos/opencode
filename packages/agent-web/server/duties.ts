@@ -21,7 +21,7 @@
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { type createFlows, lastDue, parseSchedule, PLAN, type Run, type Schedule, type Step } from "./flows"
+import { type createFlows, lastDue, nextDue, parseSchedule, PLAN, type Run, type Schedule, type Step, type Wakes } from "./flows"
 import { fail, Refused, replace } from "./suggestions"
 
 export const DUTIES = "/agent-api/duties"
@@ -97,7 +97,7 @@ export type Duties = {
   waits: number
   spent: number
   limit: number
-  wakes: number[]
+  wakes: Wakes
 }
 
 const clip = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "")
@@ -477,6 +477,9 @@ export function createDuties(options: {
   })
 
   return {
+    /** When a schedule comes up next. */
+    next: (now = Date.now()) =>
+      Math.min(...state.duties.flatMap((duty) => (duty.schedule ? [nextDue(duty.schedule, flows.zone, now) ?? Infinity] : []))),
     handle: (req: Request, url: URL) =>
       route(req, url).then(
         () => Response.json(list(), { headers: { "cache-control": "no-store" } }),

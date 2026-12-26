@@ -3,7 +3,7 @@ import type { OpenCodeClient } from "@opencode/client"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createFlows, FLOWS, lastDue, NOTHING, parseFlow, type Flows, type Step } from "../server/flows"
+import { createFlows, FLOWS, lastDue, nextDue, NOTHING, parseFlow, type Flows, type Step } from "../server/flows"
 import { createMemory, MEMORY, memoryFile, type Memory } from "../server/memory"
 import { suggest } from "../server/suggestions"
 
@@ -142,6 +142,13 @@ test("schedules follow the time zone", () => {
   expect(lastDue({ days: [5], time: "09:00" }, "Asia/Seoul", friday)).toBe(Date.UTC(2026, 11, 25, 0, 0))
   expect(lastDue({ days: [5], time: "10:00" }, "Asia/Seoul", friday)).toBe(Date.UTC(2026, 11, 18, 1, 0))
   expect(lastDue({ days: [0], time: "12:00" }, "America/New_York", Date.UTC(2026, 2, 9))).toBe(Date.UTC(2026, 2, 8, 16, 0))
+  // The next one: later today, tomorrow, in a week, and across a change of the clocks.
+  const daily = { days: [0, 1, 2, 3, 4, 5, 6], time: "09:00" }
+  const nine = Date.UTC(2026, 11, 25, 0, 0)
+  expect(nextDue(daily, "Asia/Seoul", nine - 1)).toBe(nine)
+  expect(nextDue(daily, "Asia/Seoul", nine)).toBe(nine + 24 * 60 * 60_000)
+  expect(nextDue({ days: [5], time: "09:00" }, "Asia/Seoul", nine)).toBe(nine + 7 * 24 * 60 * 60_000)
+  expect(nextDue(daily, "America/New_York", Date.UTC(2026, 2, 7, 14, 30))).toBe(Date.UTC(2026, 2, 8, 13, 0))
 })
 
 test("nothing writes without an approval right before", () => {

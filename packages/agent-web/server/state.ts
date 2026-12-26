@@ -68,6 +68,20 @@ async function download(object: string, target: string): Promise<boolean> {
   return true
 }
 
+/** Behind the hub: asks it where to send the data, which may be more than a request to a Cloud Run service can hold. */
+async function send(source: string, query: string) {
+  const type = { "content-type": "application/gzip" }
+  const key = { authorization: `Bearer ${await token()}` }
+  const url = `${API}/upload/storage/v1/b/${BUCKET}/o?uploadType=resumable&name=${encodeURIComponent(OBJECT)}${query}`
+  const size = { "x-upload-content-type": type["content-type"], "x-upload-content-length": String(statSync(source).size) }
+  const res = await fetch(url, { method: "POST", headers: { ...key, ...size } })
+  const to = res.headers.get("location")
+  if (!res.ok || !to) return res
+  // The address is all it takes elsewhere; the key is for the hub only.
+  const same = new URL(to).origin === new URL(API).origin
+  return fetch(to, { method: "PUT", headers: { ...type, ...(same ? key : {}) }, body: Bun.file(source) })
+}
+
 const put = async (object: string, type: string, body: BodyInit, query = "") =>
   fetch(`${API}/upload/storage/v1/b/${BUCKET}/o?uploadType=media&name=${encodeURIComponent(object)}${query}`, {
     method: "POST",
@@ -93,7 +107,8 @@ const remove = async (object: string) =>
   void (await fetch(objectUrl(object), { method: "DELETE", headers: { authorization: `Bearer ${await token()}` } }))
 
 async function upload(source: string) {
-  const res = await put(OBJECT, "application/gzip", Bun.file(source), `&ifGenerationMatch=${generation}`)
+  const query = `&ifGenerationMatch=${generation}`
+  const res = await (process.env.CELL_ID ? send(source, query) : put(OBJECT, "application/gzip", Bun.file(source), query))
   if (res.status === 412) {
     if ((await readJson(OWNER))?.id !== me) {
       safe = false

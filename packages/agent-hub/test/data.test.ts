@@ -23,7 +23,10 @@ async function setup() {
   const look = async (path: string) =>
     (await admin(new Request(`http://admin.test${path}`, { headers: { "test-user": "boss@x.com" } }))).text()
   const save = (text: string) => parts.objects.put(cell, STATE, new Response(text))
-  const state = () => parts.objects.find(cell, STATE)?.file.text()
+  const state = async () => {
+    const found = await parts.objects.find(cell, STATE)
+    return found && new Response(await found.body()).text()
+  }
   const acts = async () => (await parts.audit.list()).map((item) => item.act)
   return { ...parts, cell, member, press, act, look, save, state, acts }
 }
@@ -61,15 +64,12 @@ test("the data of someone who left is given out for a reason, deleted with their
 test("an older version comes back, and the one before stays", async () => {
   const { act, save, state, objects, cell, steps } = await setup()
   await save("old")
-  const [old] = objects.versions(cell, STATE)
+  const [old] = await objects.versions(cell, STATE)
   await save("new")
   await act("restore", { generation: old!.generation })
   expect(await state()).toBe("old")
   expect(steps).toEqual([`stop ${cell}`, `clear ${cell}`])
-  const texts = await Promise.all(
-    objects.versions(cell, STATE).map(async (item) => (await objects.versions(cell, STATE), item.size)),
-  )
-  expect(texts).toHaveLength(3)
+  expect(await objects.versions(cell, STATE)).toHaveLength(3)
   expect((await act("restore", { generation: "../../x" })).status).toBe(400)
 })
 
@@ -96,10 +96,10 @@ test("data is deleted by itself only after the days set, and only of who left", 
 })
 
 test("versions: the last few and one for each day are kept", async () => {
-  const { objects, cell, save } = await setup()
+  const { objects, cell, save, state } = await setup()
   for (let i = 0; i < 12; i++) await save(`v${i}`)
-  expect(objects.versions(cell, STATE)).toHaveLength(5)
-  expect(await objects.find(cell, STATE)!.file.text()).toBe("v11")
+  expect(await objects.versions(cell, STATE)).toHaveLength(5)
+  expect(await state()).toBe("v11")
 })
 
 test("the pages show use and limits, escaped, and the settings change them", async () => {

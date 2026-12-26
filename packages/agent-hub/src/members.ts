@@ -5,6 +5,9 @@
  *   cells     by id, with a hash of the key with which the cell shows who it is
  *
  * A cell keeps its id when its key changes. One that is closed gets nothing any more, whatever key it has.
+ *
+ * Several processes change these on Cloud Run, so a change names the version it is made to and is made again when that is
+ * no longer there. What an admin may do to other admins is checked in one process: there is one instance of their pages.
  */
 import type { Store } from "@opencode/agent-connect/store"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
@@ -21,8 +24,11 @@ export type Member = {
   left?: number
   /** Their own, in place of everybody's. */
   limits?: { day?: number; month?: number }
+  /** Until when nothing may start their cell or reach it, as it is being stopped. Later, when that was over. */
+  halt?: number
 }
-type Cell = { owner: string; key?: string; closed: boolean }
+/** `url` is where the cell answers, on Cloud Run. */
+type Cell = { owner: string; key?: string; closed: boolean; url?: string }
 
 /** Shown to the user as it is. */
 export class Refused extends Error {}
@@ -38,7 +44,19 @@ export function createMembers(store: Store) {
   const find = async (email: string) => (await store.get<Member>("members", idOf(email)))?.data
   const list = async () =>
     (await store.list<Member>("members", MOST)).map((item) => item.data).sort((a, b) => a.email.localeCompare(b.email))
-  const save = (member: Member) => store.put("members", idOf(member.email), member)
+
+  async function update<T>(collection: string, id: string, change: (data: T) => T) {
+    for (let i = 0; i < 20; i++) {
+      const found = await store.get<T>(collection, id)
+      if (!found) return undefined
+      const next = change(found.data)
+      if (await store.put(collection, id, next, { version: found.version })) return next
+      await Bun.sleep(Math.random() * 50)
+    }
+    throw new Error(`the ${collection} record was busy`)
+  }
+  const edit = (email: string, change: (member: Member) => Member) => update("members", idOf(email), change)
+  const editCell = (id: string, change: (cell: Cell) => Cell) => update("cells", id, change)
 
   // One change at a time, so that two admins cannot take the role from each other at once.
   let queue: Promise<unknown> = Promise.resolve()
@@ -51,7 +69,9 @@ export function createMembers(store: Store) {
   async function create(email: string, role: Role) {
     const cell = `c${randomBytes(8).toString("hex")}`
     await store.put("cells", cell, { owner: email, closed: false } satisfies Cell)
-    await save({ email, role, active: true, cell, created: Date.now() })
+    const member: Member = { email, role, active: true, cell, created: Date.now() }
+    // Whoever was faster stays: a second cell would hide the first.
+    if (!(await store.put("members", idOf(email), member, { version: null }))) await store.remove("cells", cell)
   }
 
   return {
@@ -77,7 +97,7 @@ export function createMembers(store: Store) {
         for (const email of fresh) await create(email, role)
         return fresh
       }),
-    change: (email: string, change: Partial<Pick<Member, "role" | "active" | "left" | "limits">>) =>
+    change: (email: string, change: Partial<Pick<Member, "role" | "active" | "left" | "limits" | "halt">>) =>
       alone(async () => {
         const member = await find(email)
         if (!member) throw new Refused("없는 구성원이에요.")
@@ -87,8 +107,7 @@ export function createMembers(store: Store) {
         )
         const [was, stays] = [member, next].map((item) => item.role === "admin" && item.active)
         if (was && !stays && !admins.length) throw new Refused("관리자는 한 명 이상 있어야 해요.")
-        await save(next)
-        return next
+        return (await edit(member.email, (now) => ({ ...now, ...change })))!
       }),
     byCell: async (cell: string) => {
       const owner = (await store.get<Cell>("cells", cell))?.data.owner
@@ -109,33 +128,27 @@ export function createMembers(store: Store) {
           const member = await find(email)
           if (!member) await create(email.toLowerCase(), "admin")
           else if (member.role !== "admin" || !member.active)
-            await save({ ...member, role: "admin", active: true, left: undefined })
-          if (member)
-            await store.put("cells", member.cell, {
-              ...(await store.get<Cell>("cells", member.cell))!.data,
-              closed: false,
-            })
+            await edit(member.email, (now) => ({ ...now, role: "admin", active: true, left: undefined }))
+          if (member) await editCell(member.cell, (cell) => ({ ...cell, closed: false }))
         }
       }),
     saw: async (member: Member) => {
       if (Date.now() - (member.seen ?? 0) < 60 * 60_000) return
-      await alone(async () => {
-        const now = await find(member.email)
-        if (now) await save({ ...now, seen: Date.now() })
-      })
+      await edit(member.email, (now) => ({ ...now, seen: Date.now() }))
     },
     /** A new key for a cell about to start. The one before stops working. */
     async key(cell: string) {
-      const found = await store.get<Cell>("cells", cell)
-      if (!found || found.data.closed) throw new Error("this cell is closed")
       const secret = randomBytes(32).toString("base64url")
-      await store.put("cells", cell, { ...found.data, key: hash(secret) })
+      const made = await editCell(cell, (now) => {
+        if (now.closed) throw new Error("this cell is closed")
+        return { ...now, key: hash(secret) }
+      })
+      if (!made) throw new Error("there is no such cell")
       return `${cell}.${secret}`
     },
-    async close(cell: string, closed: boolean) {
-      const found = await store.get<Cell>("cells", cell)
-      if (found) await store.put("cells", cell, { ...found.data, closed })
-    },
+    close: async (cell: string, closed: boolean) => void (await editCell(cell, (now) => ({ ...now, closed }))),
+    place: async (cell: string, url: string | undefined) => void (await editCell(cell, (now) => ({ ...now, url }))),
+    placeOf: async (cell: string) => (await store.get<Cell>("cells", cell))?.data.url,
     /** The cell a key belongs to. */
     async holder(key: string) {
       const [id = "", secret = ""] = key.split(".")

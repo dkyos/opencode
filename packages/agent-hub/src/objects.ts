@@ -21,7 +21,37 @@ const DAYS = 14
 const DAY = 24 * 60 * 60_000
 export type Version = { generation: string; at: number; size: number; current: boolean }
 
-export function createObjects(root: string) {
+export type Objects = {
+  /** Newest first. */
+  versions(cell: string, name: string): Promise<Version[]>
+  /** The versions of all cells that have one. */
+  all(name: string): Promise<Map<string, Version[]>>
+  /** Makes a copy of an older version the current one. False when it is gone. */
+  restore(cell: string, name: string, generation: string): Promise<boolean>
+  /** Deletes all of a cell, older versions too. */
+  clear(cell: string): Promise<void>
+  find(cell: string, name: string): Promise<{ generation: string; body(): Promise<Blob | ReadableStream> } | undefined>
+  /** Answers with the new generation, or nothing when `match` is no longer the current one. */
+  put(cell: string, name: string, body: Response, match?: string): Promise<string | undefined>
+  /** An address that takes the data without a key, once. Null when `match` is no longer the current one, and nothing when
+   * the data is to be sent here. */
+  begin(cell: string, name: string, size: number, match?: string): Promise<string | null | undefined>
+  /** Older generations stay. */
+  remove(cell: string, name: string): Promise<void>
+}
+
+/** Which of these, newest first, are no longer kept. */
+export function outdated(versions: Version[], now = Date.now()) {
+  const days = new Set<number>()
+  return versions.filter((item, i) => {
+    const day = Math.floor((item.at + 9 * 60 * 60_000) / DAY)
+    const first = !days.has(day)
+    days.add(day)
+    return i >= KEEP && !item.current && (!first || now - item.at > DAYS * DAY)
+  })
+}
+
+export function createObjects(root: string): Objects {
   let last = 0
   const folder = (cell: string, name: string) => join(root, cell, encodeURIComponent(name))
   const current = (dir: string) => (existsSync(join(dir, "current")) ? readFileSync(join(dir, "current"), "utf8") : "0")
@@ -38,29 +68,22 @@ export function createObjects(root: string) {
     writeFileSync(join(dir, "current.new"), generation)
     renameSync(join(dir, "current.new"), join(dir, "current"))
   }
-  function sweep(dir: string) {
-    const days = new Set<number>()
-    generations(dir).forEach((item, i) => {
-      const day = Math.floor((timeOf(item) + 9 * 60 * 60_000) / DAY)
-      const first = !days.has(day)
-      days.add(day)
-      if (i >= KEEP && item !== current(dir) && (!first || Date.now() - timeOf(item) > DAYS * DAY))
-        rmSync(join(dir, item))
-    })
-  }
+  const read = (dir: string): Version[] =>
+    generations(dir).map((generation) => ({
+      generation,
+      at: timeOf(generation),
+      size: statSync(join(dir, generation)).size,
+      current: generation === current(dir),
+    }))
   return {
-    /** Newest first. */
-    versions(cell: string, name: string): Version[] {
-      const dir = folder(cell, name)
-      return generations(dir).map((generation) => ({
-        generation,
-        at: timeOf(generation),
-        size: statSync(join(dir, generation)).size,
-        current: generation === current(dir),
-      }))
-    },
-    /** Makes a copy of an older version the current one. */
-    restore(cell: string, name: string, generation: string) {
+    versions: async (cell, name) => read(folder(cell, name)),
+    all: async (name) =>
+      new Map(
+        (existsSync(root) ? readdirSync(root) : [])
+          .map((cell): [string, Version[]] => [cell, read(folder(cell, name))])
+          .filter(([, versions]) => versions.length),
+      ),
+    async restore(cell, name, generation) {
       const dir = folder(cell, name)
       if (!generations(dir).includes(generation)) return false
       const copy = String(next())
@@ -68,15 +91,14 @@ export function createObjects(root: string) {
       point(dir, copy)
       return true
     },
-    /** All of a cell, older versions too. */
-    clear: (cell: string) => rmSync(join(root, cell), { recursive: true, force: true }),
-    find(cell: string, name: string) {
+    clear: async (cell) => rmSync(join(root, cell), { recursive: true, force: true }),
+    async find(cell, name) {
       const dir = folder(cell, name)
       const generation = current(dir)
-      return generation === "0" ? undefined : { generation, file: Bun.file(join(dir, generation)) }
+      return generation === "0" ? undefined : { generation, body: async () => Bun.file(join(dir, generation)) }
     },
-    /** Answers with the new generation, or nothing when `match` is no longer the current one. */
-    async put(cell: string, name: string, body: Response, match?: string) {
+    begin: async () => undefined,
+    async put(cell, name, body, match) {
       const dir = folder(cell, name)
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       const part = join(dir, `part-${randomBytes(6).toString("hex")}`)
@@ -87,14 +109,12 @@ export function createObjects(root: string) {
         const generation = String(next())
         renameSync(part, join(dir, generation))
         point(dir, generation)
-        sweep(dir)
+        for (const item of outdated(read(dir))) rmSync(join(dir, item.generation))
         return generation
       } finally {
         rmSync(part, { force: true })
       }
     },
-    /** Older generations stay. */
-    remove: (cell: string, name: string) => rmSync(join(folder(cell, name), "current"), { force: true }),
+    remove: async (cell, name) => rmSync(join(folder(cell, name), "current"), { force: true }),
   }
 }
-export type Objects = ReturnType<typeof createObjects>

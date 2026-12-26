@@ -1,0 +1,9 @@
+{
+  "rule": [
+    { "action": { "type": "Delete" }, "condition": { "isLive": false, "daysSinceNoncurrentTime": 30 } },
+    {
+      "action": { "type": "Delete" },
+      "condition": { "isLive": false, "daysSinceNoncurrentTime": 1, "matchesSuffix": ["/owner.json", "/handover.json"] }
+    }
+  ]
+}

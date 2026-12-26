@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import type { Duties, Duty, Lesson, Task, TaskState } from "../../server/duties"
+import type { Wakes } from "../../server/flows"
 import { agentApi, recount } from "../agentApi"
 import { errorText } from "../api"
 import { headline, plain } from "../plain"
@@ -385,7 +386,7 @@ function Tell({ label, hint, busy, onSend }: { label: string; hint: string; busy
 function DutyDialog({ initial, most, wakes, onSaved, onDelete, onClose }: {
   initial: Draft
   most: number
-  wakes: number[]
+  wakes: Wakes
   onSaved: (duties: Duties) => void
   onDelete?: () => void
   onClose: () => void

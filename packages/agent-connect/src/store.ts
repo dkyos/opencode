@@ -204,7 +204,7 @@ export function metadataToken() {
   return async () => {
     if (known && known.until > Date.now()) return known.token
     const res = await fetch(
-      "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+      `http://${process.env.GCE_METADATA_HOST ?? "metadata.google.internal"}/computeMetadata/v1/instance/service-accounts/default/token`,
       { headers: { "metadata-flavor": "Google" }, signal: AbortSignal.timeout(5_000) },
     )
     if (!res.ok) throw new Error(`metadata server answered ${res.status}`)

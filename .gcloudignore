@@ -10,6 +10,8 @@ node_modules
 packages/desktop
 packages/agent-web/deploy/config.env
 packages/agent-connect/.data
+packages/agent-hub/.data
+packages/agent-hub/deploy/config.env
 # Local secrets: this file replaces .gitignore for the upload.
 .env
 .env.*

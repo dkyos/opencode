@@ -11,6 +11,7 @@ import { createKeys, newKey } from "../src/keys"
 import { createMembers } from "../src/members"
 import { createObjects } from "../src/objects"
 import { createUsage } from "../src/usage"
+import { createWakes } from "../src/wakes"
 
 export async function hub() {
   const keys = await createKeys(await newKey())
@@ -49,7 +50,15 @@ export async function hub() {
   }
   const forget = async (email: string) => void steps.push(`forget ${email}`)
   const care = createCare({ members, cells, objects, audit, usage, forget })
+  const wakes = createWakes({
+    store,
+    members,
+    keys,
+    reach: async (id) => ({ url: await cells.start(id), headers: { "x-pass": "1" } }),
+  })
   return {
+    wakes,
+    url: "http://service.test",
     store,
     usage,
     audit,

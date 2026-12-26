@@ -33,11 +33,12 @@ export function createAdmin(options: {
 
   // ── 현황 ──
   async function overview() {
-    const [list, month, set, running] = await Promise.all([
+    const [list, month, set, running, saved] = await Promise.all([
       members.list(),
       usage.list(),
       usage.settings(),
       cells.running(),
+      care.all(),
     ])
     const day = today()
     const all = sum([...month.values()].map(total))
@@ -51,7 +52,7 @@ export function createAdmin(options: {
       if (m >= limits.month * 0.8) return [{ member, text: `이번 달 ${usd(m)} / ${usd(limits.month)}` }]
       return d >= limits.day * 0.8 ? [{ member, text: `오늘 ${usd(d)} / ${usd(limits.day)}` }] : []
     })
-    const left = list.filter((item) => !item.active && care.versions(item).length)
+    const left = list.filter((item) => !item.active && saved.has(item.cell))
     const shown = list
       .filter((item) => on.has(item.cell) || month.get(item.cell))
       .sort((a, b) => total(month.get(b.cell)).cost - total(month.get(a.cell)).cost)
@@ -209,7 +210,7 @@ export function createAdmin(options: {
     ])
     const status = running.find((item) => item.id === member.cell)
     const [limits, all, now] = [limitsOf(member, set), total(spent), spent?.days[today()] ?? none()]
-    const versions = care.versions(member)
+    const versions = await care.versions(member)
     const due = care.due(member, set.keep)
     const act = (name: string, label: string, extra: Html | string = "") =>
       html`<form method="post" action="/people/${member.cell}/${name}">
@@ -359,9 +360,9 @@ export function createAdmin(options: {
 
   // ── 데이터 ──
   async function data() {
-    const [list, set] = [await members.list(), await usage.settings()]
+    const [list, set, saved] = await Promise.all([members.list(), usage.settings(), care.all()])
     const rows = list
-      .map((member) => ({ member, versions: care.versions(member), due: care.due(member, set.keep) }))
+      .map((member) => ({ member, versions: saved.get(member.cell) ?? [], due: care.due(member, set.keep) }))
       .filter((row) => row.versions.length)
       .map((row) => ({ ...row, size: row.versions.reduce((n, item) => n + item.size, 0) }))
       .sort((a, b) => Number(a.member.active) - Number(b.member.active) || b.size - a.size)

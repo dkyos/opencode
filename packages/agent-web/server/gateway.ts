@@ -133,8 +133,10 @@ async function leave(reason: string, limit: number, signal?: NodeJS.Signals) {
   stopping = true
   ready = false
   services?.flows.close()
+  // What is cut off here goes on as soon as the hub can wake this again.
+  const telling = tellWake().catch((err: Error) => console.error(`wake: ${err.message}`))
   setTimeout(() => process.exit(0), limit)
-  await stopServer(signal)
+  await Promise.all([stopServer(signal), Promise.race([telling, Bun.sleep(2000)])])
   await State.finish(reason).catch((err) => console.error(String(err)))
   process.exit(0)
 }
@@ -168,7 +170,7 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-let services: { projects: Handler; search: Handler; auto: Handler; connectors: Handler; styles: Handler; memory: Handler; flows: ReturnType<typeof createFlows>; duties: Handler; push: ReturnType<typeof createPush> } | undefined
+let services: { projects: Handler; search: Handler; auto: Handler; connectors: Handler; styles: Handler; memory: Handler; flows: ReturnType<typeof createFlows>; duties: ReturnType<typeof createDuties>; push: ReturnType<typeof createPush> } | undefined
 type Handler = (req: Request, url: URL) => Response | Promise<Response>
 
 /** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
@@ -193,7 +195,7 @@ async function serve() {
     notify: push.notify,
     limit: Number(process.env.FLOWS_DAILY_USD) || undefined,
     zone: process.env.AGENT_TIMEZONE,
-    wakes: process.env.WAKE_HOURS,
+    wakes: CELL_ID ? "any" : process.env.WAKE_HOURS,
   })
   services = {
     projects: createProjects(WORKSPACE),
@@ -206,7 +208,7 @@ async function serve() {
     styles,
     memory,
     flows,
-    duties: createDuties({ data: State.dataDir(), flows, notify: push.notify }).handle,
+    duties: createDuties({ data: State.dataDir(), flows, notify: push.notify }),
   }
   await waitForUpstream()
   const models = await waitForModels()
@@ -215,7 +217,26 @@ async function serve() {
   void push.watch()
   flows.begin()
   ready = true
+  if (CELL_ID) setInterval(() => void tellWake().catch((err: Error) => console.error(`wake: ${err.message}`)), 5_000).unref()
   console.log(`opencode ready on ${upstream} (workspace ${WORKSPACE}, ${models} chat models)`)
+}
+
+/** Tells the hub when this is to be up next, whenever that changes: it is switched off while nobody uses it. */
+let told: number | null | undefined
+async function tellWake(again = false) {
+  if (!CELL_ID || !services) return
+  const next = Math.min(services.flows.next(), services.duties.next())
+  const at = Number.isFinite(next) ? next : null
+  // "Now" while something runs moves on by itself; telling it once a minute is enough.
+  if (!again && (at === told || (at && told && at <= Date.now() && Date.now() - told < 60_000))) return
+  const res = await fetch(`${process.env.HUB_URL}/wake`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${process.env.STATE_ACCESS_TOKEN}` },
+    body: JSON.stringify({ at }),
+    signal: AbortSignal.timeout(5_000),
+  })
+  if (!res.ok) throw new Error(`the hub answered ${res.status}`)
+  told = at
 }
 
 // Another instance still works on the state: this is a deploy, and traffic comes only once this one is ready. So prove
@@ -262,6 +283,8 @@ async function allowed(req: Request, url: URL): Promise<User | undefined> {
       audience: `cell:${CELL_ID}`,
       algorithms: ["EdDSA"],
     }).catch(() => ({ payload: undefined }))
+    // The hub itself, for the one thing it does here.
+    if (payload && (payload.role === "hub") !== (url.pathname === WAKE && req.method === "POST")) return undefined
     return payload && { email: String(payload.email), role: String(payload.role) }
   }
   if (AUTH_DISABLED) return { email: "" }
@@ -365,6 +388,7 @@ Bun.serve({
       if (!ready || !services) return new Response("starting", { status: 503 })
       // Open until the runs are over, so that Cloud Run keeps the instance. The job waits 30 minutes at most.
       await services.flows.work(25 * 60_000)
+      await tellWake(true)
       return new Response("ok")
     }
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
@@ -396,7 +420,7 @@ Bun.serve({
     }
     if (p === DUTIES || p.startsWith(`${DUTIES}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
-      return services!.duties(req, url)
+      return services!.duties.handle(req, url)
     }
     if (p === RATE) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })

@@ -18,6 +18,7 @@ const HOP = ["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-
 const OURS = [
   "cookie",
   "authorization",
+  "x-serverless-authorization",
   "x-agent-user",
   "x-goog-iap-jwt-assertion",
   "x-goog-authenticated-user-email",
@@ -40,7 +41,13 @@ export function createFront(options: { check: Check; members: Members; cells: Ce
     void options.audit.once(`${member.cell} in ${today()}`, "sign-in", member.email)
     void members.saw(member).catch((err: Error) => console.error(`members: ${err.message}`))
 
-    const starting = cells.ready(member.cell) ? undefined : cells.start(member.cell)
+    const halt = member.halt ?? 0
+    if (halt > Date.now()) {
+      const res = page("에이전트를 다시 준비하고 있어요", "1분쯤 걸려요. 준비되면 저절로 넘어가요.", 503)
+      res.headers.set("refresh", "3")
+      return res
+    }
+    const starting = cells.ready(member.cell, halt) ? undefined : cells.start(member.cell)
     if (starting) {
       // Somebody looks at a page: say what is going on instead of leaving it blank.
       const soon = Bun.sleep(300).then(() => undefined)
@@ -57,13 +64,14 @@ export function createFront(options: { check: Check; members: Members; cells: Ce
         return res
       }
     }
-    const cell = cells.ready(member.cell)
+    const cell = cells.ready(member.cell, halt)
     if (!cell) return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
 
     const from = new URL(req.url)
     const headers = new Headers(req.headers)
     for (const name of [...HOP, ...OURS]) headers.delete(name)
     headers.set("host", cell.host)
+    for (const [name, value] of Object.entries((await cells.pass?.(cell)) ?? {})) headers.set(name, value)
     headers.set("x-agent-user", await keys.sign(`cell:${member.cell}`, { email: member.email, role: member.role }, 60))
     const res = await fetch(new URL(from.pathname + from.search, cell), {
       method: req.method,

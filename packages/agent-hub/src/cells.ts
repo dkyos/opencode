@@ -2,24 +2,26 @@
  * The cells: a gateway of agent-web with an opencode of its own for each person, with a folder nobody else's can read.
  *
  * This one runs them as processes on a Mac, each in a sandbox of the system's kernel, to develop and test the hub with. On
- * Cloud Run a cell is to be a service, whose container keeps it apart.
+ * Cloud Run a cell is a service, whose container keeps it apart (run-cells.ts).
  */
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Members } from "./members"
 
 export type Cells = {
-  /** Where the cell answers, once it does. */
-  ready(id: string): URL | undefined
+  /** Where the cell answers, once it does. What was known before `since` no longer counts. */
+  ready(id: string, since?: number): URL | undefined
   start(id: string): Promise<URL>
   /** Has it save its state and waits until it is gone. It does not start again before `then` is done. */
   stop(id: string, then?: () => Promise<void> | void): Promise<void>
   /** Deletes what a stopped cell left where it ran. */
-  clear(id: string): void
+  clear(id: string): Promise<void> | void
   running(): Promise<Status[]>
+  /** What a request to a cell needs besides, to be let through. */
+  pass?(url: URL): Promise<Record<string, string>>
 }
 
-/** `memory` in bytes, of all its programs. */
+/** `memory` in bytes, of all its programs, where that is known. */
 export type Status = { id: string; since: number; memory?: number }
 
 type Running = { proc: Bun.Subprocess; ready: URL; since: number }
@@ -83,11 +85,9 @@ export function localCells(options: {
   /** gateway.js, plugin/, dist/ and bin/opencode, as in the image of agent-web. */
   runtime: string
   members: Members
-  /** Where the cells reach the hub. */
-  service: string
   /** Checks who calls. */
   open: string
-  /** The same for all, such as the models. */
+  /** The same for all (models.ts). */
   env: Record<string, string>
 }): Cells & { close(): Promise<void> } {
   if (process.platform !== "darwin") throw new Error("local cells need the sandbox of macOS")
@@ -134,9 +134,7 @@ export function localCells(options: {
         PLUGIN_DIR: join(runtime, "plugin"),
         WORKSPACE_DIR: join(own, "workspace"),
         CELL_ID: id,
-        HUB_URL: options.service,
         HUB_PUBLIC_KEY: options.open,
-        STATE_API: options.service,
         STATE_BUCKET: id,
         STATE_ACCESS_TOKEN: key,
       },

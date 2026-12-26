@@ -23,6 +23,8 @@ export function createCare(options: {
 }) {
   const { members, cells, objects, audit } = options
   const versions = (member: Member) => objects.versions(member.cell, STATE)
+  /** Of everybody, by cell. */
+  const all = () => objects.all(STATE)
   const gone = (member: Member) => {
     if (member.active) throw new Refused("먼저 사용을 중지해 주세요.")
   }
@@ -32,20 +34,21 @@ export function createCare(options: {
     await audit.add("data.delete", by, member.email)
     // The part that can fail comes first: what is left can be deleted again.
     await options.forget(member.email)
-    await cells.stop(member.cell, () => {
-      objects.clear(member.cell)
-      cells.clear(member.cell)
+    await cells.stop(member.cell, async () => {
+      await objects.clear(member.cell)
+      await cells.clear(member.cell)
     })
   }
 
   return {
     versions,
+    all,
     wipe,
     async stop(by: string, member: Member) {
       // From here on the person gets nowhere. The cell may still save, and then its key ends too.
       await members.change(member.email, { active: false, left: Date.now() })
-      await cells.stop(member.cell, () => members.close(member.cell, true))
       await audit.add("member.stop", by, member.email)
+      await cells.stop(member.cell, () => members.close(member.cell, true))
     },
     async resume(by: string, member: Member) {
       await members.change(member.email, { active: true, left: undefined })
@@ -54,7 +57,7 @@ export function createCare(options: {
     },
     async remove(by: string, member: Member) {
       gone(member)
-      if (versions(member).length) throw new Refused("먼저 데이터를 삭제해 주세요.")
+      if ((await versions(member)).length) throw new Refused("먼저 데이터를 삭제해 주세요.")
       await options.forget(member.email)
       await audit.add("member.remove", by, member.email)
       await members.remove(member.email)
@@ -65,24 +68,24 @@ export function createCare(options: {
     },
     /** Goes back to an older version. What the cell holds now is saved before, and can be gone back to as well. */
     async restore(by: string, member: Member, generation: string) {
-      const version = versions(member).find((item) => item.generation === generation)
+      const version = (await versions(member)).find((item) => item.generation === generation)
       if (!version) throw new Refused("없는 버전이에요.")
       const when = new Date(version.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })
       await audit.add("data.restore", by, member.email, `${when} 버전으로`)
-      await cells.stop(member.cell, () => {
-        if (!objects.restore(member.cell, STATE, generation))
+      await cells.stop(member.cell, async () => {
+        if (!(await objects.restore(member.cell, STATE, generation)))
           throw new Refused("그 사이에 정리된 버전이에요. 다른 버전을 골라 주세요.")
-        cells.clear(member.cell)
+        await cells.clear(member.cell)
       })
     },
     /** Holds what a person wrote to their agent, so it is given out only after they left, for a reason on record. */
     async pack(by: string, member: Member, reason: string) {
       gone(member)
       if (reason.trim().length < 5) throw new Refused("내려받는 이유를 적어 주세요. 기록에 남아요.")
-      const found = objects.find(member.cell, STATE)
+      const found = await objects.find(member.cell, STATE)
       if (!found) throw new Refused("저장된 데이터가 없어요.")
       await audit.add("data.export", by, member.email, reason.trim())
-      return found.file
+      return found.body()
     },
     /** When the data of somebody who left is deleted. */
     due: (member: Member, keep: number) =>
@@ -91,7 +94,7 @@ export function createCare(options: {
       const { keep } = await options.usage.settings()
       for (const member of await members.list()) {
         const due = this.due(member, keep)
-        if (due === undefined || due > Date.now() || !versions(member).length) continue
+        if (due === undefined || due > Date.now() || !(await versions(member)).length) continue
         await wipe(ITSELF, member).catch((err: Error) => console.error(`sweep: ${member.cell}: ${err.message}`))
       }
     },

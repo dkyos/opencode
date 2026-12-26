@@ -86,7 +86,9 @@ export type Run = {
   ended?: number
   note?: string
 }
-export type Flows = { flows: Flow[]; runs: Run[]; spent: number; limit: number; zone: string; wakes: number[] }
+/** Hours, or "any" time. */
+export type Wakes = number[] | "any"
+export type Flows = { flows: Flow[]; runs: Run[]; spent: number; limit: number; zone: string; wakes: Wakes }
 
 /** Tools that change nothing and reach nobody but the search. Anything else is refused, whatever it is called. */
 const READS = [
@@ -162,6 +164,13 @@ export function lastDue(schedule: Schedule, zone: string, now: number) {
   return undefined
 }
 
+/** The next time it comes up after `now`. */
+export function nextDue(schedule: Schedule, zone: string, now: number) {
+  // In steps of half a day, in which it comes up once at most even when the clocks change.
+  const times = Array.from({ length: 16 }, (_, i) => lastDue(schedule, zone, now + ((i + 1) * DAY) / 2))
+  return times.find((at) => at !== undefined && at > now)
+}
+
 export function createFlows(options: {
   data: string
   directory: string
@@ -170,7 +179,7 @@ export function createFlows(options: {
   connections?: () => string[]
   notify?: (message: { session?: string; body: string }) => Promise<unknown>
   zone?: string
-  /** The hours at which something wakes the app, such as "8,9,18". */
+  /** The hours at which something wakes the app, such as "8,9,18", or "any" when that is at any time. */
   wakes?: string
   /** Dollars a day over all runs, so that what runs by itself has an end. */
   limit?: number
@@ -178,7 +187,7 @@ export function createFlows(options: {
   const { client, data, directory } = options
   const zone = options.zone ?? "Asia/Seoul"
   const limit = options.limit ?? 2
-  const wakes = (options.wakes ?? "").split(",").flatMap((hour) => (/^\s*\d{1,2}\s*$/.test(hour) ? [Number(hour)] : []))
+  const wakes = options.wakes === "any" ? options.wakes : (options.wakes ?? "").split(",").flatMap((hour) => (/^\s*\d{1,2}\s*$/.test(hour) ? [Number(hour)] : []))
   const file = join(data, "agent-flows.json")
   mkdirSync(data, { recursive: true })
   type Saved = { flows: Flow[]; runs: Run[] }
@@ -445,6 +454,11 @@ export function createFlows(options: {
     zone,
     limit,
     wakes,
+    /** When the app is to be up next: now, while something runs. */
+    next: (now = Date.now()) =>
+      state.runs.some((run) => run.state === "running")
+        ? now
+        : Math.min(...state.flows.flatMap((flow) => (flow.schedule && !flow.draft ? [nextDue(flow.schedule, zone, now) ?? Infinity] : []))),
     waits: () => state.runs.filter((run) => run.state === "waiting").length,
     run: (id: string) => state.runs.find((run) => run.id === id),
     stop: (id: string, why = "") => {
