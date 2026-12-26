@@ -1,102 +1,48 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import type { ModelRef, SessionMessageAssistant, SessionMessageUser } from "@opencode/client"
-import { Identifier } from "@opencode/schema/identifier"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react"
+import type { ModelRef } from "@opencode/client"
+import type { Terms } from "../plugin/terms"
 import { client, errorText } from "./api"
-import { exportSession } from "./exporting"
 import { ArtifactContext, collectArtifacts, locate, relativeTo, type Artifact } from "./artifacts"
-import { ArtifactPanel } from "./components/ArtifactPanel"
-import { RETURN } from "./components/Connectors"
-import { Settings } from "./components/Settings"
-import { ProjectList, ProjectPage } from "./components/Projects"
-import { useProjects } from "./projects"
-import { groupTurns, withSending, type Sending, type Entry } from "./turns"
-import { loadSettings } from "./settings"
-import { goToPlace, placeOf, readPlace, savePlace } from "./reading"
-import { PriceSettings } from "./components/Prices"
-import { siteConfig, useConversation, useModels, useSessions } from "./store"
-import { useSubagents } from "./subagents"
 import { AutoContext, nameOf, useAutoSteps } from "./auto"
-import { canDictate, dictationModel } from "./dictation"
+import { chatActions, setSearch } from "./chat"
+import { ArtifactPanel } from "./components/ArtifactPanel"
 import { Aside } from "./components/Aside"
-import { QuoteButton } from "./components/QuoteButton"
+import { Composer } from "./components/Composer"
+import { RETURN } from "./components/Connectors"
 import { ContextMeter } from "./components/ContextMeter"
-import { QuestionCard } from "./components/Question"
-import { Queue } from "./components/Queue"
-import { writeTerms, type Terms } from "../plugin/terms"
-import { GoalBar, GoalTerms } from "./components/GoalBar"
-import { sendGoal, useGoal } from "./goal"
-import { StylePage } from "./components/Styles"
 import { DutyPage, useWaits } from "./components/Duties"
 import { FlowPage } from "./components/Flows"
+import { GoalBar, GoalTerms } from "./components/GoalBar"
 import { MemoryPage } from "./components/Memory"
+import { Nav } from "./components/Nav"
+import { PriceSettings } from "./components/Prices"
+import { ProjectList, ProjectPage } from "./components/Projects"
+import { Queue } from "./components/Queue"
+import { QuoteButton } from "./components/QuoteButton"
+import { Settings } from "./components/Settings"
 import { Sidebar } from "./components/Sidebar"
-import { Composer, type Attachment, type Unsent } from "./components/Composer"
-import { isGoalStart, MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
-import { PermissionPrompt } from "./components/Permission"
-
-/** #/s/<session>, #/projects, #/p/<project>, #/styles, #/duties, #/flows, #/memory, or the new-chat screen. */
-type Route = { session?: string; projects?: boolean; project?: string; styles?: boolean; duties?: boolean; flows?: boolean; memory?: boolean }
-
-function readRoute(): Route {
-  const hash = window.location.hash
-  const session = hash.match(/^#\/s\/([^/?#]+)/)
-  if (session) return { session: decodeURIComponent(session[1]) }
-  const project = hash.match(/^#\/p\/([^/?#]+)/)
-  if (project) return { project: decodeURIComponent(project[1]) }
-  if (hash.startsWith("#/projects")) return { projects: true }
-  if (hash.startsWith("#/styles")) return { styles: true }
-  if (hash.startsWith("#/duties")) return { duties: true }
-  if (hash.startsWith("#/flows")) return { flows: true }
-  if (hash.startsWith("#/memory")) return { memory: true }
-  return {}
-}
-
-const Badge = ({ count }: { count: number }) =>
-  count ? (
-    <span className="nav-badge" aria-label={`확인할 일 ${count}개`}>
-      {count}
-    </span>
-  ) : null
-
-function useRoute() {
-  const [route, setRoute] = useState(readRoute)
-  useEffect(() => {
-    const onHash = () => setRoute(readRoute())
-    window.addEventListener("hashchange", onHash)
-    return () => window.removeEventListener("hashchange", onHash)
-  }, [])
-  const go = useCallback((id?: string) => {
-    window.location.hash = id ? `#/s/${encodeURIComponent(id)}` : "#/"
-  }, [])
-  const goProject = useCallback((id?: string) => {
-    window.location.hash = id ? `#/p/${encodeURIComponent(id)}` : "#/projects"
-  }, [])
-  return [route, go, goProject] as const
-}
-
-const MOBILE = "(max-width: 768px)"
-
-function useMedia(query: string): boolean {
-  const [match, setMatch] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const list = window.matchMedia(query)
-    const onChange = () => setMatch(list.matches)
-    list.addEventListener("change", onChange)
-    return () => list.removeEventListener("change", onChange)
-  }, [query])
-  return match
-}
-
-/** What came before a reply was the user setting a goal. */
-const isGoalEntry = (entry: Entry | undefined) => entry?.kind === "message" && isGoalStart(entry.message)
+import { StylePage } from "./components/Styles"
+import { Thread } from "./components/Thread"
+import { Topbar } from "./components/Topbar"
+import { canDictate, dictationModel } from "./dictation"
+import { exportSession } from "./exporting"
+import { useGoal } from "./goal"
+import { useProjects } from "./projects"
+import { openPage, PAGES, useRoute } from "./route"
+import { loadSettings } from "./settings"
+import { useConversation, useModels, useSessions } from "./store"
+import { useSubagents } from "./subagents"
+import { isMobile, useMobile } from "./useMobile"
+import { useReading } from "./useReading"
+import { useSending } from "./useSending"
 
 export function App() {
   const [route, go, goProject] = useRoute()
   const waits = useWaits()
   const sessionID = route.session
   const { projects, reload: reloadProjects, setProjects } = useProjects()
-  const mobile = useMedia(MOBILE)
-  const [sidebar, setSidebar] = useState(() => !window.matchMedia(MOBILE).matches)
+  const mobile = useMobile()
+  const [sidebar, setSidebar] = useState(() => !isMobile())
   const { sessions, reload: reloadSessions } = useSessions()
   const conversation = useConversation(sessionID)
   const subagents = useSubagents(sessionID)
@@ -105,24 +51,9 @@ export function App() {
   const auto = useMemo(() => ({ steps: autoSteps, name: nameOf(models) }), [autoSteps, models])
   const [model, setModel] = useState<ModelRef>()
   const [error, setError] = useState<string>()
-  const [unsent, setUnsent] = useState<Unsent & { sessionID: string | undefined }>()
-  const [sent, setSending] = useState<Sending>()
-  const arrived = Boolean(
-    sent && [...conversation.messages, ...conversation.queued].some((item) => item.id === sent.message.id),
-  )
-  // Not once the server has it, or an edit that drops the message later would bring it back.
-  useEffect(() => {
-    if (arrived) setSending(undefined)
-  }, [arrived])
-  // The new chat has opened: from here on the message belongs to it, and the start page is empty again.
-  useEffect(() => {
-    if (sessionID) setSending((now) => now && { ...now, fresh: false })
-  }, [sessionID])
-  const sending =
-    sent && !arrived && (sessionID ? sent.sessionID === sessionID : sent.fresh) ? sent : undefined
-  const scroller = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-  const [away, setAway] = useState(false)
+  const outbox = useSending(sessionID, conversation)
+  const { sending } = outbox
+  const reading = useReading(sessionID, conversation, { subagents, sending })
   const [quote, setQuote] = useState<string>()
   const [asideOpen, setAsideOpen] = useState(false)
 
@@ -177,76 +108,10 @@ export function App() {
     document.title = session?.title ? `${session.title} · Agent` : "Agent"
   }, [session?.title])
 
-  // Follow the stream while the reader is at the bottom; stop following once they scroll up.
-  // Opening a conversation again returns to where it was being read, once its messages are there.
-  const returning = useRef<string>(undefined)
-  /** A message the search found, to be shown once its conversation is loaded. */
-  const [jump, setJump] = useState<{ sessionID: string; messageID: string }>()
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el || !sessionID) return
-    if (conversation.loaded === sessionID && returning.current === sessionID) {
-      returning.current = undefined
-      const place = placeOf(sessionID)
-      if (place && goToPlace(el, place)) {
-        pinned.current = false
-        setAway(true)
-      }
-    }
-    if (conversation.loaded === sessionID && jump?.sessionID === sessionID) {
-      const key = groupTurns(conversation.messages).find((entry) =>
-        entry.kind === "turn" ? entry.messages.some((m) => m.id === jump.messageID) : entry.key === jump.messageID,
-      )?.key
-      // Further back than what is loaded: this runs again with the page before.
-      if (!key && conversation.older) {
-        pinned.current = false
-        return void conversation.loadOlder()
-      }
-      setJump(undefined)
-      if (key && goToPlace(el, { key, offset: 24 })) {
-        pinned.current = false
-        setAway(true)
-        el.querySelector(`[data-entry="${key}"]`)?.animate(
-          [{ background: "var(--surface-muted)" }, { background: "transparent" }],
-          { duration: 2000, easing: "ease-in" },
-        )
-      }
-    }
-    // Older messages came in above: what was being read stays where it is.
-    const before = growing.current
-    if (before && conversation.messages[0]?.id !== before.first) {
-      growing.current = undefined
-      el.scrollTop = before.top + el.scrollHeight - before.height
-    }
-    if (pinned.current) el.scrollTop = el.scrollHeight
-  }, [jump, sessionID, conversation.loaded, conversation.messages, conversation.permissions, conversation.forms, subagents, sending])
-  const growing = useRef<{ first: string | undefined; top: number; height: number }>(undefined)
-  const [loadingOlder, setLoadingOlder] = useState(false)
-  async function showOlder() {
-    const el = scroller.current
-    if (!el) return
-    pinned.current = false
-    growing.current = { first: conversation.messages[0]?.id, top: el.scrollTop, height: el.scrollHeight }
-    setLoadingOlder(true)
-    await conversation.loadOlder()
-    setLoadingOlder(false)
-  }
-  const placing = useRef<ReturnType<typeof setTimeout>>(undefined)
-  function rememberPlace(el: HTMLElement) {
-    clearTimeout(placing.current)
-    if (!sessionID || conversation.loaded !== sessionID) return
-    placing.current = setTimeout(() => el.isConnected && savePlace(sessionID, pinned.current ? undefined : readPlace(el)), 200)
-  }
-
   // The drawer starts closed on phones and the rail starts open on wide screens.
   useEffect(() => setSidebar(!mobile), [mobile])
 
   useLayoutEffect(() => {
-    clearTimeout(placing.current)
-    returning.current = sessionID
-    growing.current = undefined
-    pinned.current = true
-    setAway(false)
     setQuote(undefined)
     setGoalMode(false)
     setGoalTerms({})
@@ -255,52 +120,20 @@ export function App() {
     setPanel((current) => (current?.key || (current?.artifact && !current.artifact.path) ? undefined : current))
   }, [sessionID])
 
-  /** Shows a message before the server knows it. */
-  function announce(text: string, files: ReadonlyArray<{ uri: string; name?: string }>, replaces?: string, later?: boolean): Sending {
-    pinned.current = true
-    const next: Sending = {
-      message: {
-        id: `msg_${Identifier.ascending()}`,
-        type: "user",
-        time: { created: Date.now() },
-        text,
-        files: files.map((file) => {
-          const [, mime = "", data = ""] = file.uri.match(/^data:([^;,]*)[^,]*,(.*)$/s) ?? []
-          return { mime, data, name: file.name, source: { type: "inline" } }
-        }),
-      },
-      sessionID,
-      fresh: !sessionID,
-      queued: Boolean(sessionID && conversation.busy),
-      later,
-      replaces,
-    }
-    setSending(next)
-    return next
-  }
-
-  async function prompt(
-    id: string,
-    { message, queued, later }: Sending,
-    files: ReadonlyArray<{ uri: string; name?: string }>,
-  ) {
-    conversation.setBusy(true)
-    await client.session.prompt({
-      sessionID: id,
-      id: message.id,
-      text: message.text,
-      delivery: queued && later ? "queue" : undefined,
-      files: files.length ? files.map((file) => ({ uri: file.uri, name: file.name })) : undefined,
-    })
-  }
-
-  async function setSearch(id: string, on: boolean, current: ReadonlyArray<{ action: string; resource: string; effect: "allow" | "deny" | "ask" }>) {
-    const rest = current.filter((rule) => rule.action !== "websearch")
-    await client.session.update({
-      sessionID: id,
-      permissions: on ? rest : [...rest, { action: "websearch", resource: "*", effect: "deny" }],
-    })
-  }
+  const chat = chatActions({
+    ...{ sessionID, conversation, sessions, go, reloadSessions, setError },
+    title: session?.title,
+    model: activeModel,
+    search: searchDraft,
+    directory: pageProject?.directory,
+    goal: goalMode ? goalTerms : undefined,
+    onGoal() {
+      setGoalMode(false)
+      setGoalTerms({})
+    },
+    sending: outbox,
+    follow: reading.follow,
+  })
 
   async function toggleSearch() {
     if (!session) return setSearchDraft(!searchDraft)
@@ -312,136 +145,10 @@ export function App() {
     }
   }
 
-  async function send(text: string, files: Attachment[], later?: boolean) {
-    setError(undefined)
-    setUnsent(undefined)
-    if (goalMode) return startGoal(text, files)
-    const wasBusy = Boolean(sessionID && conversation.busy)
-    let id = sessionID
-    const next = announce(text, files, undefined, later)
-    try {
-      if (!id) {
-        id = await createChat()
-        setSending((now) => now && { ...now, sessionID: id })
-        go(id)
-        void reloadSessions()
-      }
-      await prompt(id, next, files)
-    } catch (err) {
-      failed(err, wasBusy, { text, files, sessionID: id })
-    }
-  }
-
-  async function createChat(title?: string) {
-    // Asked for now, not taken from what is loaded so far: without it the chat would work in a folder nobody saves.
-    const directory = pageProject?.directory ?? (await siteConfig()).workspace
-    const created = await client.session.create({ title, model: activeModel, location: directory ? { directory } : undefined })
-    if (!searchDraft) await setSearch(created.id, false, created.permissions ?? [])
-    return created.id
-  }
-
-  /** The agent works on until a reviewer finds the goal met. */
-  async function startGoal(text: string, files: Attachment[]) {
-    const wasBusy = Boolean(sessionID && conversation.busy)
-    let id = sessionID
-    try {
-      if (files.length) throw new Error("목표에는 파일을 붙일 수 없어요. 파일은 먼저 메시지로 보내 주세요.")
-      // The server would name the chat after the terms too.
-      const own = goalTerms.check?.trim() || goalTerms.budget
-      id ??= await createChat(own ? text.replace(/\s+/g, " ").trim().slice(0, 60) : undefined)
-      await sendGoal(id, writeTerms({ ...goalTerms, text }))
-      setGoalMode(false)
-      setGoalTerms({})
-      if (id === sessionID) return
-      go(id)
-      void reloadSessions()
-    } catch (err) {
-      failed(err, wasBusy, { text, files, sessionID })
-      if (id !== sessionID) await client.session.remove({ sessionID: id! }).catch(() => {})
-    }
-  }
-
-  /** The message goes back into the composer. An agent that was working still is: only the server knows better. */
-  function failed(err: unknown, wasBusy: boolean, message: Unsent & { sessionID: string | undefined }) {
-    setSending(undefined)
-    conversation.setBusy(wasBusy)
-    void conversation.reload(true)
-    setUnsent(message)
-    setError(errorText(err))
-  }
-
-  /** Drops `from` and everything after it (files the agent changed stay as they are), then asks again. */
-  async function rewind(from: SessionMessageUser, text: string) {
-    if (!sessionID) return
-    setError(undefined)
-    setUnsent(undefined)
-    const files = (from.files ?? []).map((file) => ({ uri: `data:${file.mime};base64,${file.data}`, name: file.name }))
-    const next = announce(text, files, from.id)
-    try {
-      // Staged only: the server drops the old messages together with accepting the new one, never without it.
-      await client.session.revert.stage({ sessionID, messageID: from.id, files: false })
-      await prompt(sessionID, next, files)
-    } catch (err) {
-      // Refused while a run is on, i.e. when the prompt did arrive and only its response was lost.
-      await client.session.revert.clear({ sessionID }).catch(() => {})
-      failed(err, false, {
-        sessionID,
-        text,
-        files: files.map((file, i) => ({
-          id: crypto.randomUUID(),
-          name: file.name ?? "첨부 파일",
-          mime: from.files![i]!.mime,
-          uri: file.uri,
-          size: Math.floor(from.files![i]!.data.length * 0.75),
-        })),
-      })
-    }
-  }
-
-  const actions: MessageActions = {
-    enabled: !conversation.busy,
-    onEdit: (message, text) => void rewind(message, text),
-    onRetry: (message: SessionMessageAssistant) => {
-      const index = conversation.messages.findIndex((m) => m.id === message.id)
-      const asked = conversation.messages
-        .slice(0, index)
-        .reverse()
-        .find((m) => m.type === "user" || isGoalStart(m))
-      if (asked?.type === "user") void rewind(asked, asked.text)
-    },
-    onFork: (message) => void fork(message),
-  }
-
-  async function fork(reply: SessionMessageAssistant) {
-    if (!sessionID) return
-    try {
-      const index = conversation.messages.findIndex((m) => m.id === reply.id)
-      const next = conversation.messages.slice(index + 1).find((m) => m.type === "user" || isGoalStart(m))
-      const created = await client.session.fork({ sessionID, before: next?.id })
-      // The server names it "… (fork #1)".
-      const base = (session?.title ?? "대화").replace(/ \(갈래 \d+\)$/, "")
-      const count = sessions.filter((s) => s.title?.startsWith(`${base} (갈래 `)).length
-      await client.session.update({ sessionID: created.id, title: `${base} (갈래 ${count + 1})` })
-      await reloadSessions()
-      go(created.id)
-    } catch (err) {
-      setError(errorText(err))
-    }
-  }
-
   async function rename(id: string, title: string) {
     try {
       await client.session.update({ sessionID: id, title })
       void reloadSessions()
-    } catch (err) {
-      setError(errorText(err))
-    }
-  }
-
-  async function stop() {
-    if (!sessionID) return
-    try {
-      await client.session.interrupt({ sessionID })
     } catch (err) {
       setError(errorText(err))
     }
@@ -468,11 +175,6 @@ export function App() {
     }
   }
 
-  const visible = withSending(conversation.messages, sending).filter((m) => m.type === "user" || m.type === "assistant" || m.type === "shell" || m.type === "compaction" || isGoalStart(m))
-  const last = visible[visible.length - 1]
-  const waiting = (conversation.busy || Boolean(sending)) && conversation.forms.length === 0 && (!last || last.type === "user" || last.type === "synthetic")
-  const entries = groupTurns(visible)
-  const lastTurn = entries.findLast((entry) => entry.kind === "turn")
   const empty = !sessionID && !sending
   const projectChats = pageProject ? sessions.filter((s) => s.location.directory === pageProject.directory) : []
 
@@ -485,12 +187,12 @@ export function App() {
       models={models}
       model={activeModel}
       onModel={(m) => void chooseModel(m)}
-      onSend={send}
-      onStop={() => void stop()}
+      onSend={chat.send}
+      onStop={() => void chat.stop()}
       quote={quote}
       onQuoteDone={() => setQuote(undefined)}
       voice={voice}
-      unsent={unsent?.sessionID === sessionID ? unsent : undefined}
+      unsent={outbox.unsent}
       autoFocus={!mobile}
       tools={
         <>
@@ -535,7 +237,7 @@ export function App() {
         sessions={sessions}
         current={sessionID}
         onSelect={(id, messageID) => {
-          setJump(messageID ? { sessionID: id, messageID } : undefined)
+          reading.jumpTo(messageID ? { sessionID: id, messageID } : undefined)
           go(id)
           if (mobile) setSidebar(false)
         }}
@@ -548,75 +250,14 @@ export function App() {
         onRename={(id, title) => void rename(id, title)}
         onExport={(id, title) => void exportSession(id, title).catch((err) => setError(errorText(err)))}
         extra={
-          <>
-          <button
-            className={`new-chat secondary${route.projects || route.project ? " active" : ""}`}
-            onClick={() => {
-              goProject(undefined)
+          <Nav
+            route={route}
+            waits={waits}
+            onOpen={(page) => {
+              openPage(page)
               if (mobile) setSidebar(false)
             }}
-            title="프로젝트"
-          >
-            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-              <path d="M3 5.5A1.5 1.5 0 014.5 4H8l1.5 2h6A1.5 1.5 0 0117 7.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-            </svg>
-            <span>프로젝트</span>
-          </button>
-          <button
-            className={`new-chat secondary${route.duties ? " active" : ""}`}
-            onClick={() => {
-              window.location.hash = "#/duties"
-              if (mobile) setSidebar(false)
-            }}
-            title="업무 에이전트"
-          >
-            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-              <path d="M10 9.5a3 3 0 100-6 3 3 0 000 6zM4 16.5c.5-3 2.8-4.5 6-4.5s5.5 1.5 6 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span>업무 에이전트</span>
-            <Badge count={waits.duties} />
-          </button>
-          <button
-            className={`new-chat secondary${route.flows ? " active" : ""}`}
-            onClick={() => {
-              window.location.hash = "#/flows"
-              if (mobile) setSidebar(false)
-            }}
-            title="반복 업무"
-          >
-            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-              <path d="M3.5 5.5l1.3 1.3L7 4.5M3.5 14l1.3 1.3L7 13M10 6h6.5M10 14.5h6.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <span>반복 업무</span>
-            <Badge count={waits.flows} />
-          </button>
-          <button
-            className={`new-chat secondary${route.memory ? " active" : ""}`}
-            onClick={() => {
-              window.location.hash = "#/memory"
-              if (mobile) setSidebar(false)
-            }}
-            title="기억"
-          >
-            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-              <path d="M5.5 3.5h9v13L10 13.3l-4.5 3.2z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-            </svg>
-            <span>기억</span>
-          </button>
-          <button
-            className={`new-chat secondary${route.styles ? " active" : ""}`}
-            onClick={() => {
-              window.location.hash = "#/styles"
-              if (mobile) setSidebar(false)
-            }}
-            title="답변 스타일"
-          >
-            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-              <path d="M12.8 4.2l3 3L7.5 15.5l-3.7.7.7-3.7zM11 6l3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-            </svg>
-            <span>답변 스타일</span>
-          </button>
-          </>
+          />
         }
         footer={
           <button
@@ -636,7 +277,7 @@ export function App() {
         }
       />
       {asideOpen && sessionID ? <Aside sessionID={sessionID} onClose={() => setAsideOpen(false)} /> : null}
-      {sessionID ? <QuoteButton key={sessionID} within={scroller} onQuote={setQuote} /> : null}
+      {sessionID ? <QuoteButton key={sessionID} within={reading.scroller} onQuote={setQuote} /> : null}
       {settingsOpen ? (
         <Settings
           initialTab={signedIn ? "connectors" : "general"}
@@ -657,101 +298,44 @@ export function App() {
       ) : null}
       {mobile && sidebar ? <div className="backdrop" onClick={() => setSidebar(false)} aria-hidden /> : null}
       <main className="main">
-        <header className="topbar">
-          {mobile ? (
-            <button className="icon-btn" onClick={() => setSidebar(true)} title="메뉴" aria-label="메뉴">
-              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
-                <path d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-            </button>
-          ) : null}
-          <div className="topbar-title">
-            {chatProject && sessionID ? (
-              <>
-                <button className="crumb" onClick={() => goProject(chatProject.id)}>
-                  {chatProject.name}
-                </button>
-                <span className="crumb-sep">/</span>
-              </>
-            ) : null}
-            {sessionID
+        <Topbar
+          title={
+            sessionID
               ? (session?.title ?? "대화")
               : pageProject
                 ? pageProject.name
-                : route.projects
-                  ? "프로젝트"
-                  : route.styles
-                    ? "답변 스타일"
-                  : route.duties
-                    ? "업무 에이전트"
-                  : route.flows
-                    ? "반복 업무"
-                  : route.memory
-                    ? "기억"
+                : route.page
+                  ? PAGES[route.page]
                   : mobile
                     ? "Agent"
-                    : ""}
-          </div>
+                    : ""
+          }
+          project={chatProject && sessionID ? chatProject.name : undefined}
+          onProject={() => goProject(chatProject?.id)}
+          onMenu={mobile ? () => setSidebar(true) : undefined}
+          onNew={mobile ? () => go(undefined) : undefined}
+          onAside={sessionID && conversation.messages.length ? () => setAsideOpen(true) : undefined}
+          panel={Boolean(panel)}
+          onPanel={() => (panel ? setPanel(undefined) : openArtifact())}
+        >
           {sessionID && conversation.loaded === sessionID ? (
-            <ContextMeter
-              key={sessionID}
-              sessionID={sessionID}
-              busy={conversation.busy}
-              onBusy={conversation.setBusy}
-            />
+            <ContextMeter key={sessionID} sessionID={sessionID} busy={conversation.busy} onBusy={conversation.setBusy} />
           ) : null}
-          {sessionID && conversation.messages.length ? (
-            <button
-              className="icon-btn"
-              onClick={() => setAsideOpen(true)}
-              title="잠깐 질문 (대화에 남지 않음)"
-              aria-label="잠깐 질문"
-            >
-              <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-                <path
-                  d="M4.5 4h11A1.5 1.5 0 0117 5.5v7a1.5 1.5 0 01-1.5 1.5H9l-3.5 3v-3h-1A1.5 1.5 0 013 12.5v-7A1.5 1.5 0 014.5 4z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinejoin="round"
-                />
-                <path d="M8.3 7.6a1.8 1.8 0 113 1.4c-.7.5-1.3.8-1.3 1.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-                <circle cx="10" cy="12" r="0.8" fill="currentColor" />
-              </svg>
-            </button>
-          ) : null}
-          <button
-            className={`icon-btn topbar-files${panel ? " on" : ""}`}
-            onClick={() => (panel ? setPanel(undefined) : openArtifact())}
-            title="아티팩트·파일"
-            aria-label="아티팩트·파일"
-          >
-            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
-              <path d="M3 5.5A1.5 1.5 0 014.5 4H8l1.5 2h6A1.5 1.5 0 0117 7.5v7a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-            </svg>
-          </button>
-          {mobile ? (
-            <button className="icon-btn" onClick={() => go(undefined)} title="새 대화" aria-label="새 대화">
-              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
-                <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-            </button>
-          ) : null}
-        </header>
+        </Topbar>
         {unsaved ? (
           <div className="error-box unsaved">
             저장된 대화를 불러오지 못해 지금은 아무것도 저장되지 않아요. 새 대화를 시작하기 전에 서버를 다시 시작해 주세요.
           </div>
         ) : null}
-        {route.styles ? (
+        {route.page === "styles" ? (
           <StylePage />
-        ) : route.duties ? (
+        ) : route.page === "duties" ? (
           <DutyPage />
-        ) : route.flows ? (
+        ) : route.page === "flows" ? (
           <FlowPage />
-        ) : route.memory ? (
+        ) : route.page === "memory" ? (
           <MemoryPage />
-        ) : route.projects ? (
+        ) : route.page === "projects" ? (
           <ProjectList
             projects={projects}
             onOpen={(id) => goProject(id)}
@@ -802,62 +386,22 @@ export function App() {
           </section>
         ) : (
           <>
-            <div
-              className="scroller"
-              ref={scroller}
-              onScroll={(e) => {
-                const el = e.currentTarget
-                pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-                setAway(!pinned.current)
-                rememberPlace(el)
-              }}
-            >
-              <div className="thread">
-                {conversation.older ? (
-                  <button className="btn ghost older" onClick={() => void showOlder()} disabled={loadingOlder}>
-                    {loadingOlder ? "불러오는 중…" : "이전 메시지 더 보기"}
-                  </button>
-                ) : null}
-                {entries.map((entry, i) => (
-                  <div key={entry.key} data-entry={entry.key}>
-                    {entry.kind === "turn" ? (
-                      <TurnView
-                        messages={entry.messages}
-                        live={conversation.busy && entry === entries.at(-1)}
-                        // A goal is no message to ask again: regenerating would drop what came before it.
-                        last={entry === lastTurn && !isGoalEntry(entries[i - 1])}
-                        actions={actions}
-                        agents={subagents}
-                      />
-                    ) : (
-                      <MessageView message={entry.message} actions={actions} />
-                    )}
-                  </div>
-                ))}
-                {waiting ? (
-                  <div className="row assistant">
-                    <Thinking />
-                  </div>
-                ) : null}
-                {/* A subagent waits for its permissions just the same, but nobody has its thread open. */}
-                {[...conversation.permissions, ...[...subagents.values()].flatMap((agent) => agent.permissions)].map(
-                  (request) => (
-                    <PermissionPrompt key={request.id} request={request} />
-                  ),
-                )}
-                {conversation.forms.map((form) => (
-                  <QuestionCard key={form.id} form={form} directory={directory} />
-                ))}
-                {error || conversation.error ? <div className="error-box">{error ?? conversation.error}</div> : null}
-              </div>
-            </div>
+            <Thread
+              conversation={conversation}
+              reading={reading}
+              sending={sending}
+              subagents={subagents}
+              directory={directory}
+              actions={chat.messages}
+              error={error ?? conversation.error}
+            />
             <div className="dock">
-              {away ? (
+              {reading.away ? (
                 <button
                   className="to-bottom"
                   title="맨 아래로"
                   aria-label="맨 아래로"
-                  onClick={() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" })}
+                  onClick={reading.toEnd}
                 >
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
                     <path d="M8 3v10M3.5 8.5L8 13l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
