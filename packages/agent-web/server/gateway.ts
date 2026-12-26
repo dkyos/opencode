@@ -112,6 +112,9 @@ async function writeGlobalInstructions() {
       "- Bold only the key words. Use headings only in long replies, and no horizontal rules.",
       "- Do not narrate the tools you use.",
       "- The chat draws LaTeX math ($...$ inline, $$...$$ on its own line) and ```mermaid code blocks. Use them only when a formula or a diagram explains better than words.",
+      "- It also draws charts from a ```chart code block holding one JSON object. Use one when three or more numbers are compared or change over time, and say in a sentence what it shows instead of listing the same numbers again. Only real numbers: never invent data for a chart. Put the block at the top level, not inside a list.",
+      '  {"type":"bar","title":"월별 매출","unit":"만원","labels":["1월","2월","3월"],"series":[{"name":"2025","data":[120,135,150]},{"name":"2026","data":[140,null,171]}]}',
+      '  type: "line" or "area" over time, "bar" to compare ("stacked":true for parts, "horizontal":true for rankings), "pie" for shares of one whole (at most 6), "scatter" with "xLabel", "yLabel" and points as [x,y] in "data". One unit per chart, at most 8 series.',
       "",
     ].join("\n"),
   )

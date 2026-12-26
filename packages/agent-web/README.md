@@ -78,6 +78,13 @@ signing key and the subscriptions are in `agent-push.json` in opencode's data di
 state; deleting the file turns every browser's notifications off. `PUSH_CONTACT` (`mailto:` or `https:`) sets the contact
 push services see. iPhones offer notifications only to the app added to the Home Screen.
 
+## Charts in replies
+
+A ```` ```chart ```` block with JSON is drawn as a chart: bar, line, area, pie or scatter, with a tooltip, its numbers as a
+table, and copying for spreadsheets. The gateway's instructions (`server/gateway.ts`) tell the model the format,
+`src/chart.ts` reads it (Chart.js' shape too), and `src/components/Chart.tsx` draws it. What is no valid chart stays a code
+block, and more than eight series show as a table. The CLI's model is not told, since a terminal draws none.
+
 ## Agent loop
 
 What agent-web adds to opencode's loop is in `plugin/`, configured by `server/loop.ts`:

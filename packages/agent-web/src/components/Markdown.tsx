@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from "react"
+import { memo, useEffect, useMemo, useRef } from "react"
 import DOMPurify from "dompurify"
 import { titleOf, useOpenArtifact } from "../artifacts"
-import { renderMarkdown } from "../markdown"
+import { renderBlocks } from "../markdown"
 import { diagramOf, drawDiagram, useRich } from "../rich"
+import { ChartBlock } from "./Chart"
 
 // Links from model output open in a new tab and never get the opener.
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
@@ -14,9 +15,14 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 
 let counter = 0
 
+const Html = memo(function Html({ html }: { html: string }) {
+  const clean = useMemo(() => ({ __html: DOMPurify.sanitize(html) }), [html])
+  return <div className="md-block" dangerouslySetInnerHTML={clean} />
+})
+
 export function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
   const rich = useRich()
-  const html = useMemo(() => DOMPurify.sanitize(renderMarkdown(text)), [text, rich])
+  const blocks = useMemo(() => renderBlocks(text, streaming), [text, streaming, rich])
   const root = useRef<HTMLDivElement>(null)
   // A diagram is drawn once its source is complete.
   useEffect(() => {
@@ -30,7 +36,6 @@ export function Markdown({ text, streaming }: { text: string; streaming?: boolea
     <div
       ref={root}
       className={`markdown${streaming ? " streaming" : ""}`}
-      dangerouslySetInnerHTML={{ __html: html }}
       onClick={(e) => {
         const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]")
         if (!button) return
@@ -51,6 +56,10 @@ export function Markdown({ text, streaming }: { text: string; streaming?: boolea
           open({ id: `code:${++counter}`, title, language, content: source })
         }
       }}
-    />
+    >
+      {blocks.map((block, i) =>
+        block.kind === "chart" ? <ChartBlock key={i} source={block.source} open={block.open} /> : <Html key={i} html={block.html} />,
+      )}
+    </div>
   )
 }

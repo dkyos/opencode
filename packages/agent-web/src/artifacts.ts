@@ -71,6 +71,8 @@ export function previewable(artifact: Artifact) {
 export function worthOpening(language: string, code: string) {
   const lang = language.toLowerCase()
   if (["html", "htm", "svg", "markdown", "md"].includes(lang)) return true
+  // Drawn in the reply itself.
+  if (lang === "chart") return false
   return code.split("\n").length >= 15
 }
 

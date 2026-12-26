@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import type { FileSystemEntry } from "@opencode/client"
 import { client, errorText } from "../api"
 import { basename, downloadArtifact, kindOf, languageOf, previewable, type Artifact, type ArtifactGroup } from "../artifacts"
+import { codeHtml, useRich } from "../rich"
 import { Markdown } from "./Markdown"
 
 type Props = {
@@ -71,6 +72,17 @@ function HtmlPreview({ html }: { html: string }) {
       sandbox="allow-scripts allow-popups allow-forms allow-modals"
       title="미리보기"
     />
+  )
+}
+
+function Source({ text, language }: { text: string; language: string }) {
+  const rich = useRich()
+  const html = useMemo(() => codeHtml(text, language), [text, language, rich])
+  return (
+    <pre className="artifact-code">
+      {/* Escaped by codeHtml; the spans carry nothing but colors. */}
+      {html ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{text}</code>}
+    </pre>
   )
 }
 
@@ -261,9 +273,7 @@ export function ArtifactPanel({ artifact, directory, onOpen, onClose, groups, ve
           </div>
         ) : null}
         {artifact && tab === "code" && kind !== "image" && text !== undefined ? (
-          <pre className="artifact-code">
-            <code>{text}</code>
-          </pre>
+          <Source text={text} language={artifact.language} />
         ) : null}
       </div>
     </aside>
