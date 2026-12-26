@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import type { Flow, Flows, Run, Schedule, Step, Wakes } from "../../server/flows"
-import { agentApi, recount } from "../agentApi"
+import { agentApi, recount, whileShown } from "../agentApi"
 import { errorText } from "../api"
 import { plain } from "../plain"
 import { Markdown } from "./Markdown"
@@ -72,11 +72,7 @@ export function FlowPage() {
   useEffect(() => void run(), [run])
   const going = data?.runs.some((item) => !item.duty && item.state === "running")
   useEffect(() => {
-    const timer = setInterval(
-      () => void agentApi<Flows>("flows").then(setData, () => {}),
-      going ? 3000 : 20_000,
-    )
-    return () => clearInterval(timer)
+    return whileShown(() => void agentApi<Flows>("flows").then(setData, () => {}), going ? 3000 : 20_000)
   }, [going])
 
   // The work of agents is on their own page.

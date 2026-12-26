@@ -11,3 +11,16 @@ export async function agentApi<T>(path: string, method = "GET", body?: object): 
   if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
   return data
 }
+
+/** Repeats `load` while the page is shown, and at once when it is again: a request keeps the server up and billed. */
+export function whileShown(load: () => void, every: number) {
+  const run = () => {
+    if (!document.hidden) load()
+  }
+  const timer = setInterval(run, every)
+  document.addEventListener("visibilitychange", run)
+  return () => {
+    clearInterval(timer)
+    document.removeEventListener("visibilitychange", run)
+  }
+}

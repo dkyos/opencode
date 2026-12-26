@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import type { Duties, Duty, Lesson, Task, TaskState } from "../../server/duties"
 import type { Wakes } from "../../server/flows"
-import { agentApi, recount } from "../agentApi"
+import { agentApi, recount, whileShown } from "../agentApi"
 import { errorText } from "../api"
 import { headline, plain } from "../plain"
 import { ScheduleField, time, WaitCard, when } from "./Flows"
@@ -81,11 +81,7 @@ export function DutyPage() {
   useEffect(() => void run(), [run])
   const going = data?.duties.some((duty) => duty.shift || duty.tasks.some((task) => task.state === "working"))
   useEffect(() => {
-    const timer = setInterval(
-      () => void agentApi<Duties>("duties").then(setData, () => {}),
-      going ? 3000 : 20_000,
-    )
-    return () => clearInterval(timer)
+    return whileShown(() => void agentApi<Duties>("duties").then(setData, () => {}), going ? 3000 : 20_000)
   }, [going])
 
   async function decide(id: string, body: object) {
