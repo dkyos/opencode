@@ -93,6 +93,30 @@ the saved state. `server/styles.ts` writes the one in use to `agent-style.md` ne
 (`AGENT_LANGUAGE`, default Korean) and what the chat can draw. opencode's config names that file under `instructions` and
 opencode watches it, so a change counts from the next model step. The CLI has no reply styles.
 
+## Flows
+
+업무 (`server/flows.ts`) are fixed steps for recurring work. Code moves from step to step:
+
+| Step | |
+|---|---|
+| 에이전트 | works on a prompt with tools that only read; everything else is refused by the session's permissions |
+| 검사 | another session judges the result; a failed one is sent back, at most twice |
+| 승인 | waits for the user |
+| 실행 | the agent with its usual tools, only right after 승인 |
+
+- A run is a chat of its own (`ses_flow_…`). After a restart it goes on with the step it was at.
+- A schedule starts runs only while the app is up. With min-instances 0 a missed one starts when the app is next opened, within
+  a day.
+- All runs of a day together may cost `FLOWS_DAILY_USD` (2); it is checked between steps, and each step has the budget per
+  request besides. The day and the schedules follow `AGENT_TIMEZONE` (Asia/Seoul).
+- The agent can suggest a flow in a chat (`suggest_flow`). It cannot run until the user looked at it and saved it.
+
+## Memory
+
+기억 (`server/memory.ts`) is sent with every chat, from `agent-memory.md` under opencode's `instructions`. The agent suggests
+entries with `remember`; they count once the user agrees, since a page it read could otherwise plant instructions for every
+later chat. This guards against mistakes and simple injection, not against an agent that edits the files in its shell.
+
 ## Agent loop
 
 What agent-web adds to opencode's loop is in `plugin/`, configured by `server/loop.ts`:
@@ -170,7 +194,7 @@ Settings → 커넥터 adds remote MCP servers for every project (`server/connec
 - OpenWiki: add `https://<openwiki-mcp host>/mcp` under the name `openwiki`. `MCP_REDIRECT_HOSTS` of both OpenWiki services has
   to list this app's host. Under that name, every tool that writes asks first, each time (`ASK` in `server/loop.ts`), in
   the CLI too. Tools of other connectors run without asking.
-- Schedules (opencode's automations) are off in the web app until it has a page to see and stop them.
+- opencode's own schedules (automations) are off in the web app; [flows](#flows) are used instead.
 - Tokens are not shown again in the app, but they are not encrypted beyond what the disk and the bucket do, and the agent's
   shell can read them. Give connectors the narrowest access that works.
 - Removing a connector deletes its stored sign-in; revoke the access at the service too.

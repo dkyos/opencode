@@ -8,6 +8,8 @@ import { join } from "node:path"
 import { CONNECTIONS_FILE, createConnect } from "./server/connect"
 import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./server/connectors"
 import { AUTO_STEPS, createAutoSteps } from "./server/auto"
+import { createFlows, FLOWS } from "./server/flows"
+import { createMemory, MEMORY } from "./server/memory"
 import { createSearch, SEARCH } from "./server/search"
 import { createStyles, STYLES } from "./server/styles"
 import { dataDir } from "./server/state"
@@ -36,7 +38,9 @@ export default defineConfig({
         const connectors = connect
           ? createConnect({ url: connect, file: join(dataDir(), CONNECTIONS_FILE), client }).handle
           : createConnectors({ file: join(dataDir(), CONNECTORS_FILE), client })
-        for (const [prefix, handler] of [[CONNECTORS, connectors], [PROJECTS, projects], [SEARCH, createSearch(dataDir())], [AUTO_STEPS, createAutoSteps(dataDir())], [STYLES, createStyles(dataDir())]] as const)
+        const flows = createFlows({ data: dataDir(), directory: process.env.DEV_WORKSPACE ?? process.cwd(), client })
+        flows.begin()
+        for (const [prefix, handler] of [[FLOWS, flows.handle], [MEMORY, createMemory(dataDir())], [CONNECTORS, connectors], [PROJECTS, projects], [SEARCH, createSearch(dataDir())], [AUTO_STEPS, createAutoSteps(dataDir())], [STYLES, createStyles(dataDir())]] as const)
           server.middlewares.use(prefix, async (req, res) => {
             const chunks: Buffer[] = []
             for await (const chunk of req) chunks.push(chunk as Buffer)

@@ -11,6 +11,7 @@
  */
 import { resolve } from "node:path"
 import { IDENTITY, tokenCommand } from "./connect"
+import { createMemory, memoryFile } from "./memory"
 import { dataDir } from "./state"
 import { createStyles, styleFile } from "./styles"
 
@@ -27,10 +28,10 @@ const ASK = [
   "openwiki_upload_file",
 ]
 
-/** Schedules are off in the web app, which has no page yet to see or stop them. The CLI keeps them. */
+/** opencode's own schedules are off in the web app: flows (flows.ts) ask before a write and have a daily limit. The CLI keeps them. */
 export const WEB_CONFIG = { automations: false }
 
-export function loopConfig(plugin: string, env: Record<string, string | undefined> = process.env) {
+export function loopConfig(plugin: string, env: Record<string, string | undefined> = process.env, suggest = false) {
   const steps = positive(env.AGENT_STEPS, 30)
   const auto = autoModels(env)
   const agents = ["build", "general", "explore"]
@@ -58,6 +59,8 @@ export function loopConfig(plugin: string, env: Record<string, string | undefine
           budget: positive(env.AGENT_BUDGET_USD, 1),
           ...(auto ? { auto } : {}),
           ...(connect ? { connect } : {}),
+          // The app has pages on which the user decides on a suggested memory or flow.
+          ...(suggest ? { suggest } : {}),
         },
       },
     ],
@@ -85,12 +88,15 @@ function positive(value: string | undefined, fallback: number) {
 if (import.meta.main) {
   const model = process.env.DEFAULT_MODEL
   const plugin = process.argv[2]
-  if (!plugin) createStyles(dataDir())
+  if (!plugin) {
+    createStyles(dataDir())
+    createMemory(dataDir())
+  }
   console.log(
     JSON.stringify({
       ...(model ? { model } : {}),
-      ...(plugin ? {} : { ...WEB_CONFIG, instructions: [styleFile(dataDir())] }),
-      ...loopConfig(plugin ?? resolve(import.meta.dir, "../plugin")),
+      ...(plugin ? {} : { ...WEB_CONFIG, instructions: [styleFile(dataDir()), memoryFile(dataDir())] }),
+      ...loopConfig(plugin ?? resolve(import.meta.dir, "../plugin"), process.env, !plugin),
     }),
   )
 }

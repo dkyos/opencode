@@ -26,13 +26,15 @@ import { writeTerms, type Terms } from "../plugin/terms"
 import { GoalBar, GoalTerms } from "./components/GoalBar"
 import { sendGoal, useGoal } from "./goal"
 import { StylePage } from "./components/Styles"
+import { FlowPage } from "./components/Flows"
+import { MemoryPage } from "./components/Memory"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment, type Unsent } from "./components/Composer"
 import { isGoalStart, MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
-/** #/s/<session>, #/projects, #/p/<project>, #/styles, or the new-chat screen. */
-type Route = { session?: string; projects?: boolean; project?: string; styles?: boolean }
+/** #/s/<session>, #/projects, #/p/<project>, #/styles, #/flows, #/memory, or the new-chat screen. */
+type Route = { session?: string; projects?: boolean; project?: string; styles?: boolean; flows?: boolean; memory?: boolean }
 
 function readRoute(): Route {
   const hash = window.location.hash
@@ -42,6 +44,8 @@ function readRoute(): Route {
   if (project) return { project: decodeURIComponent(project[1]) }
   if (hash.startsWith("#/projects")) return { projects: true }
   if (hash.startsWith("#/styles")) return { styles: true }
+  if (hash.startsWith("#/flows")) return { flows: true }
+  if (hash.startsWith("#/memory")) return { memory: true }
   return {}
 }
 
@@ -549,6 +553,32 @@ export function App() {
             <span>프로젝트</span>
           </button>
           <button
+            className={`new-chat secondary${route.flows ? " active" : ""}`}
+            onClick={() => {
+              window.location.hash = "#/flows"
+              if (mobile) setSidebar(false)
+            }}
+            title="업무"
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+              <path d="M3.5 5.5l1.3 1.3L7 4.5M3.5 14l1.3 1.3L7 13M10 6h6.5M10 14.5h6.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>업무</span>
+          </button>
+          <button
+            className={`new-chat secondary${route.memory ? " active" : ""}`}
+            onClick={() => {
+              window.location.hash = "#/memory"
+              if (mobile) setSidebar(false)
+            }}
+            title="기억"
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+              <path d="M5.5 3.5h9v13L10 13.3l-4.5 3.2z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+            </svg>
+            <span>기억</span>
+          </button>
+          <button
             className={`new-chat secondary${route.styles ? " active" : ""}`}
             onClick={() => {
               window.location.hash = "#/styles"
@@ -627,6 +657,10 @@ export function App() {
                   ? "프로젝트"
                   : route.styles
                     ? "답변 스타일"
+                  : route.flows
+                    ? "업무"
+                  : route.memory
+                    ? "기억"
                   : mobile
                     ? "Agent"
                     : ""}
@@ -684,6 +718,10 @@ export function App() {
         ) : null}
         {route.styles ? (
           <StylePage />
+        ) : route.flows ? (
+          <FlowPage />
+        ) : route.memory ? (
+          <MemoryPage />
         ) : route.projects ? (
           <ProjectList
             projects={projects}

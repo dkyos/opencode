@@ -1,6 +1,6 @@
 /**
  * What agent-web adds to the agent loop, loaded into opencode by server/loop.ts: Auto, which picks the model (auto/), the
- * user's connectors (connectors.ts), a goal's check command (goal.ts), and two limits.
+ * user's connectors (connectors.ts), a goal's check command (goal.ts), tools to suggest a memory or a flow (suggest.ts), and two limits.
  *
  * - Repeats: a call that keeps giving the same result while nothing new is tried is refused, so the model changes course.
  * - Budget: one request, subagents, goal rounds and their reviews included, may spend `budget` dollars, or what its goal
@@ -15,6 +15,7 @@ import type { Goal } from "@opencode/schema/goal"
 import { setupAuto } from "./auto"
 import { setupConnectors } from "./connectors"
 import { setupGoal } from "./goal"
+import { setupSuggest } from "./suggest"
 import { readTerms } from "./terms"
 
 type Context = Parameters<Plugin.Plugin["setup"]>[0]
@@ -77,6 +78,8 @@ const plugin: Plugin.Plugin = {
   async setup(ctx: Context) {
     await setupAuto(ctx)
     const release = await setupConnectors(ctx)
+    // The CLI has no pages to decide on them.
+    if (ctx.options.suggest === true) await setupSuggest(ctx)
     const checks = await setupGoal(ctx)
     const limit = Number(ctx.options.budget ?? 0)
     const repeats = new Map<string, ReturnType<typeof createRepeats>>()

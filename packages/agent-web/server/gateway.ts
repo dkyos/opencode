@@ -16,8 +16,10 @@ import { autoModels, loopConfig, WEB_CONFIG } from "./loop"
 import { RATE, createRate } from "./rate"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { AUTO_STEPS, createAutoSteps } from "./auto"
-import { CONNECTIONS_FILE, createConnect } from "./connect"
+import { CONNECTIONS_FILE, createConnect, readConnections } from "./connect"
 import { CONNECTORS, CONNECTORS_FILE, createConnectors } from "./connectors"
+import { createFlows, FLOWS } from "./flows"
+import { createMemory, MEMORY, memoryFile } from "./memory"
 import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
 import { createStyles, styleFile, STYLES } from "./styles"
@@ -83,9 +85,10 @@ const configContent =
     // and is cancelled. "random" is what the form's "Allow" picks; the user switches search off per chat.
     websearch: { provider: "random" },
     // Written by styles.ts: how replies are to be written, and what the chat can draw.
-    instructions: [styleFile(State.dataDir())],
+    // memory.ts: what the user agreed the agent should know.
+    instructions: [styleFile(State.dataDir()), memoryFile(State.dataDir())],
     ...WEB_CONFIG,
-    ...loopConfig(process.env.PLUGIN_DIR ?? join(import.meta.dir, "..", "plugin")),
+    ...loopConfig(process.env.PLUGIN_DIR ?? join(import.meta.dir, "..", "plugin"), process.env, true),
   })
 let child: Bun.Subprocess | undefined
 let stopping = false
@@ -122,6 +125,7 @@ async function leave(reason: string, limit: number, signal?: NodeJS.Signals) {
   if (stopping) return
   stopping = true
   ready = false
+  services?.flows.close()
   setTimeout(() => process.exit(0), limit)
   await stopServer(signal)
   await State.finish(reason).catch((err) => console.error(String(err)))
@@ -157,7 +161,7 @@ async function waitForModels() {
   return 0
 }
 let ready = false
-let services: { projects: Handler; search: Handler; auto: Handler; connectors: Handler; styles: Handler; push: ReturnType<typeof createPush> } | undefined
+let services: { projects: Handler; search: Handler; auto: Handler; connectors: Handler; styles: Handler; memory: Handler; flows: ReturnType<typeof createFlows>; push: ReturnType<typeof createPush> } | undefined
 type Handler = (req: Request, url: URL) => Response | Promise<Response>
 
 /** Puts the saved workspace and sessions in place, which must come before opencode opens its database, and starts it. */
@@ -165,27 +169,42 @@ async function serve() {
   await State.restore(WORKSPACE)
   await State.claim().catch((err) => console.error(String(err)))
   const styles = createStyles(State.dataDir())
+  const memory = createMemory(State.dataDir())
   startServer()
   const push = createPush({
     file: join(State.dataDir(), "agent-push.json"),
     client: OpenCode.make({ baseUrl: upstream, headers: { authorization } }),
+    own: (session) => flows.owns(session),
   })
   const client = OpenCode.make({ baseUrl: upstream, headers: { authorization, ...DIRECTORY } })
+  const connections = join(State.dataDir(), CONNECTIONS_FILE)
+  const flows = createFlows({
+    data: State.dataDir(),
+    directory: resolve(WORKSPACE),
+    client,
+    connections: () => (CONNECT_URL ? readConnections(connections).map((item) => item.name) : []),
+    notify: push.notify,
+    limit: Number(process.env.FLOWS_DAILY_USD) || undefined,
+    zone: process.env.AGENT_TIMEZONE,
+  })
   services = {
     projects: createProjects(WORKSPACE),
     search: createSearch(State.dataDir()),
     auto: createAutoSteps(State.dataDir()),
     connectors: CONNECT_URL
-      ? createConnect({ url: CONNECT_URL, file: join(State.dataDir(), CONNECTIONS_FILE), client }).handle
+      ? createConnect({ url: CONNECT_URL, file: connections, client }).handle
       : createConnectors({ file: join(State.dataDir(), CONNECTORS_FILE), client }),
     push,
     styles,
+    memory,
+    flows,
   }
   await waitForUpstream()
   const models = await waitForModels()
   State.schedule()
   State.onHandover(() => void leave("handover", 25_000))
   void push.watch()
+  flows.begin()
   ready = true
   console.log(`opencode ready on ${upstream} (workspace ${WORKSPACE}, ${models} chat models)`)
 }
@@ -330,6 +349,14 @@ Bun.serve({
     if (p === STYLES || p.startsWith(`${STYLES}/`)) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.styles(req, url)
+    }
+    if (p === MEMORY || p.startsWith(`${MEMORY}/`)) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return services!.memory(req, url)
+    }
+    if (p === FLOWS || p.startsWith(`${FLOWS}/`)) {
+      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      return services!.flows.handle(req, url)
     }
     if (p === RATE) {
       if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })

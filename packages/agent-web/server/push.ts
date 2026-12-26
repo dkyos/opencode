@@ -55,7 +55,7 @@ function parse(value: unknown): Subscription | undefined {
   return { endpoint: input.endpoint, keys: { p256dh, auth } }
 }
 
-export function createPush(options: { file: string; client: OpenCodeClient; send?: typeof fetch }) {
+export function createPush(options: { file: string; client: OpenCodeClient; send?: typeof fetch; /** Chats that tell about themselves. */ own?: (session: string) => boolean }) {
   const send = options.send ?? fetch
   const saved = load(options.file)
 
@@ -116,6 +116,7 @@ export function createPush(options: { file: string; client: OpenCodeClient; send
   }
 
   async function finished(sessionID: string, body: string) {
+    if (options.own?.(sessionID)) return
     const session = await options.client.session.get({ sessionID })
     if (session.parentID) return
     // Not over yet: subagents report back to it, and queued messages continue it.
@@ -141,6 +142,7 @@ export function createPush(options: { file: string; client: OpenCodeClient; send
   }
 
   return {
+    notify: (message: Message) => notify(message),
     /** Follows the server's events for as long as the process runs. */
     async watch() {
       for (;;) {
