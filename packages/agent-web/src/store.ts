@@ -277,7 +277,7 @@ function appendDelta(
   return next
 }
 
-export type SiteConfig = { defaultModel?: string | null; models?: string[] | null; auto?: string[]; workspace?: string; saving?: boolean; user?: { email: string; /** Where an admin manages who may use the app. */ members?: string } | null }
+export type SiteConfig = { defaultModel?: string | null; models?: string[] | null; auto?: string[]; workspace?: string; saving?: boolean; user?: { email: string; /** Where they connect services and approve writes. */ connections: string; /** Where an admin manages who may use the app. */ members?: string } | null }
 
 /** The gateway's settings; none under the Vite dev server, which answers with the page. */
 export async function siteConfig(): Promise<SiteConfig> {

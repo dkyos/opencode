@@ -392,7 +392,7 @@ Bun.serve({
       return new Response("ok")
     }
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
-    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, auto: AUTO, workspace: resolve(WORKSPACE), saving: State.saving(), user: CELL_ID ? { email: user.email, ...(user.role === "admin" ? { members: process.env.HUB_ADMIN_URL } : {}) } : null })
+    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, auto: AUTO, workspace: resolve(WORKSPACE), saving: State.saving(), user: CELL_ID ? { email: user.email, connections: `${process.env.HUB_ADMIN_URL}/connections`, ...(user.role === "admin" ? { members: process.env.HUB_ADMIN_URL } : {}) } : null })
     // What this person spent on models and may, which only the hub knows.
     if (p === "/agent-api/usage" && CELL_ID)
       return fetch(`${process.env.HUB_URL}/usage`, { headers: { authorization: `Bearer ${process.env.STATE_ACCESS_TOKEN}` } })

@@ -14,7 +14,7 @@ import { DutyPage, useWaits } from "./components/Duties"
 import { FlowPage } from "./components/Flows"
 import { GoalBar, GoalTerms } from "./components/GoalBar"
 import { MemoryPage } from "./components/Memory"
-import { Nav } from "./components/Nav"
+import { Elsewhere, Nav } from "./components/Nav"
 import { PriceSettings } from "./components/Prices"
 import { ProjectList, ProjectPage } from "./components/Projects"
 import { Queue } from "./components/Queue"
@@ -260,6 +260,8 @@ export function App() {
           />
         }
         footer={
+          <>
+          <Elsewhere />
           <button
             className="new-chat secondary"
             onClick={() => {
@@ -274,6 +276,7 @@ export function App() {
             </svg>
             <span>설정</span>
           </button>
+          </>
         }
       />
       {asideOpen && sessionID ? <Aside sessionID={sessionID} onClose={() => setAsideOpen(false)} /> : null}

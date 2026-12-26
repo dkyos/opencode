@@ -173,3 +173,6 @@
   color: var(--text-faint);
   font-size: 13px;
 }
+.elsewhere {
+  text-decoration: none;
+}

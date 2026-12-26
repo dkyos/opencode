@@ -1,21 +1,20 @@
 # Builds the images and deploys the hub (deploy/setup.sh apply). Builds as hub-build@.
 #
 #   hub           the app                                                   hub-run@
-#   hub-admin     the admins' pages                                         hub-run@
+#   hub-admin     the admins' pages, and the connections                                         hub-run@
 #   hub-service   for the cells, connect and Cloud Scheduler                hub-service-run@
-#   connect       where people connect their servers                        connect-run@
+#   connect       the pages of the connections, for hub-admin               connect-run@
 #   connect-mcp   for the cells: calls the tools                            connect-run@
 #
-# All are open to the internet and check each caller themselves: the first two and connect with a Google sign-in, each for
-# an OAuth client of its own, the others by a key or token. A cell's own account may do nothing, not even call them. The cells are made by the hub, from the image `web` of the same build.
+# All are open to the internet and check each caller themselves: the first two with a Google sign-in, each for an
+# OAuth client of its own, the others by a key or token. A cell's own account may do nothing, not even call them. The cells are made by the hub, from the image `web` of the same build.
 
 substitutions:
   _REGION: asia-northeast1
   _ADMIN_EMAILS: ""
-  # The ids of the OAuth clients of hub, hub-admin and connect
+  # The ids of the OAuth clients of hub and hub-admin
   _APP_CLIENT: ""
   _ADMIN_CLIENT: ""
-  _CONNECT_CLIENT: ""
   # The addresses of the app and the admins' pages, when they have domains of their own
   _APP_URL: ""
   _ADMIN_URL: ""
@@ -84,7 +83,7 @@ steps:
         models="$$relay|MODELS=${_MODELS}|AUTO_MODELS=${_AUTO_MODELS}|DEFAULT_MODEL=${_DEFAULT_MODEL}"
         keys="HUB_SIGN_KEY=hub--SIGN_KEY:latest,HUB_STORE_KEY=hub--STORE_KEY:latest"
         connect="CONNECT_KEY=connect--MASTER_KEY:latest,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest,HUB_PUBLIC_KEY=hub--PUBLIC_KEY:latest"
-        connects="GOOGLE_CLOUD_PROJECT=$PROJECT_ID|FIRESTORE_DATABASE=connect|ADMIN_URL=$$(at connect)|HUB_URL=$$(at hub-service)"
+        connects="GOOGLE_CLOUD_PROJECT=$PROJECT_ID|FIRESTORE_DATABASE=connect|APP_URL=$$app|ADMIN_URL=$$admin|HUB_URL=$$(at hub-service)"
 
         put hub-service hub hub-service-run --max-instances=1 --concurrency=1000 --memory=1Gi --timeout=3600 \
           --set-secrets="$$keys,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest" \
@@ -92,10 +91,10 @@ steps:
         put connect-mcp connect connect-run --max-instances=2 --memory=512Mi --timeout=1200 \
           --set-secrets="$$connect" --set-env-vars="^|^ROLE=mcp|$$connects"
         put connect connect connect-run --max-instances=2 --memory=512Mi --timeout=120 \
-          --set-secrets="$$connect" --set-env-vars="^|^ROLE=admin|$$connects|LOGIN_CLIENT_ID=${_CONNECT_CLIENT}"
+          --set-secrets="$$connect" --set-env-vars="^|^ROLE=admin|$$connects"
         put hub-admin hub hub-run --max-instances=1 --memory=512Mi --timeout=900 \
           --set-secrets="$$keys,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest" \
-          --set-env-vars="^|^ROLE=admin|$$common|$$cells|$$models|ADMIN_EMAILS=${_ADMIN_EMAILS}|LOGIN_CLIENT_ID=${_ADMIN_CLIENT}"
+          --set-env-vars="^|^ROLE=admin|$$common|$$cells|$$models|CONNECT_PAGES_URL=$$(at connect)|ADMIN_EMAILS=${_ADMIN_EMAILS}|LOGIN_CLIENT_ID=${_ADMIN_CLIENT}"
         put hub hub hub-run --max-instances=1 --concurrency=1000 --memory=1Gi --timeout=3600 \
           --set-secrets="$$keys" \
           --set-env-vars="^|^ROLE=app|$$common|$$cells|$$models|LOGIN_CLIENT_ID=${_APP_CLIENT}"

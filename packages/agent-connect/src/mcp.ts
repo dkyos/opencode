@@ -189,7 +189,7 @@ export function createAgentSide(options: {
     if (req.method === "GET" && url.pathname === "/connections")
       return Response.json(
         {
-          admin: options.admin,
+          admin: `${options.admin}/connections`,
           connections: (await connections.offered()).map((item) => ({
             name: item.connection.name,
             title: item.connection.title,

@@ -10,6 +10,10 @@ user  ──IAP (Google login)──▶ connect      connections, grades, approv
 agent ──ID token (agent-run)─▶ connect-mcp ──token──▶ MCP servers
 ```
 
+With a hub ([agent-hub](../agent-hub)) everybody has connections of their own, and the pages are at the address of the
+hub's: it signs people in and passes on what they ask for, with a token that says who it is. A cell's token does not open
+them, so an agent cannot approve its own writes.
+
 ## Tools
 
 | Grade | |

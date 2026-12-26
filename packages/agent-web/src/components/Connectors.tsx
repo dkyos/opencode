@@ -187,13 +187,13 @@ function GatewayNote({ gateway, busy, forget }: { gateway: Gateway["gateway"]; b
     <>
       {gateway.error ? <div className="error-box">연결 게이트웨이에 연결하지 못했어요: {gateway.error}</div> : null}
       <p className="modal-note">
-        연결 추가, 도구 등급, 승인은 연결 게이트웨이에서 해요. 토큰은 그곳에만 있고 에이전트는 볼 수 없어요. 바뀐 내용은
+        연결 추가, 도구 등급, 승인은 연결 화면에서 해요. 토큰은 그곳에만 있고 에이전트는 볼 수 없어요. 바뀐 내용은
         30초 안에 여기에 나타나요.
       </p>
       {gateway.admin ? (
         <div className="modal-actions connector-form">
           <a className="btn primary" href={gateway.admin} target="_blank" rel="noopener noreferrer">
-            연결 게이트웨이 열기
+            연결 화면 열기
           </a>
         </div>
       ) : null}
@@ -201,7 +201,7 @@ function GatewayNote({ gateway, busy, forget }: { gateway: Gateway["gateway"]; b
         <div className="connector-form">
           <h3>이전 커넥터의 토큰이 남아 있어요</h3>
           <p className="modal-note">
-            {gateway.left.join(", ")}: 이제 쓰지 않아요. 연결 게이트웨이에 다시 추가한 뒤 지우고, 각 서비스에서 예전
+            {gateway.left.join(", ")}: 이제 쓰지 않아요. 연결 화면에서 다시 추가한 뒤 지우고, 각 서비스에서 예전
             권한도 취소하세요. 상태 백업에는 최대 30일 남아요.
           </p>
           <div className="modal-actions">

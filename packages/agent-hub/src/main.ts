@@ -2,9 +2,9 @@
  * The hub on this Mac, to develop and test with: people sign in with a link from DATA_DIR/links.txt instead of Google.
  *
  *   PORT      the app: signs in and passes on to the person's cell
- *   PORT+1    the pages for admins
+ *   PORT+1    the pages for admins, and everybody's connections
  *   PORT+2    what the cells and the connection gateway call
- *   PORT+3    the connection gateway (packages/agent-connect), where people connect their servers; its calls are on PORT+4
+ *   PORT+3    the connection gateway (packages/agent-connect), reached through PORT+1; its calls are on PORT+4
  *
  * The models are set as models.ts tells; Vertex is called with gcloud's application default credentials. On Cloud Run the hub
  * is cloud.ts.
@@ -18,6 +18,7 @@ import { createAdmin } from "./admin"
 import { createAudit } from "./audit"
 import { createCare, forgetAt } from "./care"
 import { localCells } from "./cells"
+import { connectPages } from "./connect-pages"
 import { createFront, type Check } from "./front"
 import { createKeys, newKey } from "./keys"
 import { createMembers } from "./members"
@@ -124,7 +125,16 @@ const care = createCare({
 const sweep = () => void care.sweep().catch((err: Error) => console.error(`sweep: ${err.message}`))
 setTimeout(sweep, 60_000)
 setInterval(sweep, 60 * 60_000)
-const admin = createAdmin({ check, members, cells, usage, audit, care, app: at(0) })
+const admin = createAdmin({
+  check,
+  members,
+  cells,
+  usage,
+  audit,
+  care,
+  connect: connectPages({ url: at(3), keys }),
+  app: at(0),
+})
 listen(0, app)
 listen(1, async (req) => {
   const res = await admin(req)
@@ -144,6 +154,8 @@ const connect = Bun.spawn([process.execPath, "run", join(import.meta.dir, "../..
     PORT: String(port + 3),
     DATA_DIR: join(data, "connect"),
     HUB_URL: at(2),
+    APP_URL: at(0),
+    ADMIN_URL: at(1),
     HUB_PUBLIC_KEY: keys.open,
     HUB_SERVICE_KEY: serviceKey,
   },
@@ -155,4 +167,6 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     connect.kill()
     void cells.close().then(() => process.exit(0))
   })
-console.log(`app ${at(0)}, admin ${at(1)}, connections ${at(3)}; sign-in links in ${join(data, "links.txt")}`)
+console.log(
+  `app ${at(0)}, admin ${at(1)}, connections ${at(1)}/connections; sign-in links in ${join(data, "links.txt")}`,
+)

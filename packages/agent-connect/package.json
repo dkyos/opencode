@@ -7,6 +7,7 @@
   "description": "Connection gateway for agent-web: holds the tokens, grades the tools and asks the user before a write",
   "exports": {
     "./auth": "./src/auth.ts",
+    "./nav": "./src/nav.ts",
     "./page": "./src/page.ts",
     "./serve": "./src/serve.ts",
     "./signin": "./src/signin.ts",

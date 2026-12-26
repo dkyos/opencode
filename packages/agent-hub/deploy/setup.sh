@@ -19,16 +19,15 @@ MODE="${1:-plan}"
 R="${REGION:-asia-northeast1}"
 if [[ "${MODE}" == plan ]]; then
   P="${PROJECT:-PROJECT}" ADMINS="${ADMIN_EMAILS:-ADMIN_EMAILS}" NUM="NUMBER"
-  C1="${APP_CLIENT:-APP_CLIENT}" C2="${ADMIN_CLIENT:-ADMIN_CLIENT}" C3="${CONNECT_CLIENT:-CONNECT_CLIENT}"
+  C1="${APP_CLIENT:-APP_CLIENT}" C2="${ADMIN_CLIENT:-ADMIN_CLIENT}"
 else
   # Never the project gcloud happens to be set to.
   P="${PROJECT:?PROJECT required (deploy/config.env)}"
   ADMINS="${ADMIN_EMAILS:?ADMIN_EMAILS required (deploy/config.env)}"
   C1="${APP_CLIENT:?APP_CLIENT required (deploy/config.env)}"
   C2="${ADMIN_CLIENT:?ADMIN_CLIENT required (deploy/config.env)}"
-  C3="${CONNECT_CLIENT:?CONNECT_CLIENT required (deploy/config.env)}"
-  # What a page made by an agent gets out of Google for the app must not open the other two.
-  [[ "${C1}" != "${C2}" && "${C1}" != "${C3}" && "${C2}" != "${C3}" ]] || { echo "each service needs an OAuth client of its own"; exit 1; }
+  # What a page made by an agent gets out of Google for the app must not open the admins' pages.
+  [[ "${C1}" != "${C2}" ]] || { echo "each service needs an OAuth client of its own"; exit 1; }
   NUM="$(gcloud projects describe "${P}" --format='value(projectNumber)')"
 fi
 sa() { echo "$1@${P}.iam.gserviceaccount.com"; }
@@ -49,8 +48,9 @@ if [[ "${MODE}" == plan ]]; then
 Project ${P}, region ${R}. Nothing is called or changed by this.
 
 What there will be:
-  Cloud Run      hub, hub-admin, connect      open to the internet; they sign people in with Google
-                 hub-service, connect-mcp     open to the internet; each caller shows a key or token of its own
+  Cloud Run      hub, hub-admin               open to the internet; they sign people in with Google
+                 hub-service, connect, connect-mcp
+                                              open to the internet; each caller shows a key or token of its own
                  cell-…                       one per person, made at their first sign-in; off while unused
   Firestore      databases agent-hub, connect sealed with keys in Secret Manager; protected against deletion
   Cloud Storage  ${P}-cells                the state of the cells, with older versions
@@ -160,7 +160,7 @@ if [[ "${MODE}" != access ]]; then
 
   part "Build and deploy"
   run gcloud builds submit --config="${ROOT}/packages/agent-hub/deploy/cloudbuild.yaml" \
-    --substitutions="^;^_REGION=${R};_ADMIN_EMAILS=${ADMINS};_APP_CLIENT=${C1};_ADMIN_CLIENT=${C2};_CONNECT_CLIENT=${C3};_APP_URL=${APP_URL:-};_ADMIN_URL=${ADMIN_URL:-}" --project="${P}" "${ROOT}"
+    --substitutions="^;^_REGION=${R};_ADMIN_EMAILS=${ADMINS};_APP_CLIENT=${C1};_ADMIN_CLIENT=${C2};_APP_URL=${APP_URL:-};_ADMIN_URL=${ADMIN_URL:-}" --project="${P}" "${ROOT}"
 fi
 
 part "Scheduler"
@@ -173,4 +173,4 @@ run gcloud scheduler jobs "${verb}" http hub-tick --location="${R}" --project="$
 
 part "Then"
 echo "  the app         ${APP_URL:-https://hub-${NUM}.${R}.run.app}"
-echo "  for admins      ${ADMIN_URL:-https://hub-admin-${NUM}.${R}.run.app}"
+echo "  connections, and for admins  ${ADMIN_URL:-https://hub-admin-${NUM}.${R}.run.app}"

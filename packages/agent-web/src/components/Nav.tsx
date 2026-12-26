@@ -1,5 +1,6 @@
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { PAGES, type Page, type Route } from "../route"
+import { siteConfig, type SiteConfig } from "../store"
 
 const ICONS: Record<Page, ReactNode> = {
   projects: (
@@ -42,3 +43,24 @@ export const Nav = ({ route, waits, onOpen }: { route: Route; waits: { [page in 
       <Badge count={waits[page] ?? 0} />
     </button>
   ))
+
+/** Pages at another address, where nothing an agent made can press a button. Only where the app is for many people. */
+export function Elsewhere() {
+  const [user, setUser] = useState<SiteConfig["user"]>()
+  useEffect(() => void siteConfig().then((site) => setUser(site.user), () => {}), [])
+  if (!user) return null
+  const link = (href: string, name: string, icon: ReactNode) => (
+    <a className="new-chat secondary elsewhere" href={href} target="_blank" rel="noopener noreferrer" title={`${name} (새 창)`}>
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {icon}
+      </svg>
+      <span>{name}</span>
+    </a>
+  )
+  return (
+    <>
+      {link(user.connections, "연결", <path d="M8.5 11.5l3-3M9.5 6.5l1.6-1.6a2.8 2.8 0 014 4l-1.6 1.6M10.5 13.5l-1.6 1.6a2.8 2.8 0 01-4-4l1.6-1.6" />)}
+      {user.members ? link(user.members, "관리자", <path d="M10 3l5.5 2v4.5c0 3.5-2.3 6-5.5 7.5-3.2-1.5-5.5-4-5.5-7.5V5zM7.8 10l1.6 1.6 2.9-3.1" />) : null}
+    </>
+  )
+}

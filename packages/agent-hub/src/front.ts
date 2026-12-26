@@ -26,6 +26,9 @@ const OURS = [
   "x-goog-authenticated-user-id",
 ]
 
+/** What stays behind when a request is passed on. */
+export const NOT_PASSED = [...HOP, ...OURS]
+
 const page = (title: string, text: string, status: number) =>
   pageOf(html`<a href="/">Agent</a><a href="/login">다른 계정으로 로그인</a>`, title, html`<p>${text}</p>`, status)
 
@@ -80,7 +83,7 @@ export function createFront(options: { check: Check; members: Members; cells: Ce
 
     const from = new URL(req.url)
     const headers = new Headers(req.headers)
-    for (const name of [...HOP, ...OURS]) headers.delete(name)
+    for (const name of NOT_PASSED) headers.delete(name)
     headers.set("host", cell.host)
     for (const [name, value] of Object.entries((await cells.pass?.(cell)) ?? {})) headers.set(name, value)
     headers.set("x-agent-user", await keys.sign(`cell:${member.cell}`, { email: member.email, role: member.role }, 60))

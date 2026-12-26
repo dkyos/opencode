@@ -19,8 +19,8 @@ afterAll(() => (void hub.stop(true), server.stop(), base.stop()))
 
 test("each person has connections, approvals and a log of their own", async () => {
   const { publicKey, privateKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" })
-  const token = (audience: string, email: string) =>
-    new SignJWT({ email })
+  const token = (audience: string, email: string, role = "member") =>
+    new SignJWT({ email, role })
       .setProtectedHeader({ alg: "EdDSA" })
       .setIssuer("agent-hub")
       .setAudience(audience)
@@ -31,13 +31,13 @@ test("each person has connections, approvals and a log of their own", async () =
     publicKey: JSON.stringify(await exportJWK(publicKey)),
     serviceKey: "service",
   })
-  const sides = createSides({ store: base.store, local: true, origin: "http://admin.test", shared: false })
-  const admin = sides.admin(checks.members(checks.link))
+  const sides = createSides({ store: base.store, local: true, origin: "http://admin.test", shared: false, hub: { app: "http://app.test", admin: checks.admin } })
+  const admin = sides.admin(checks.members(checks.pages))
   const agent = sides.agent(checks.members(checks.agent))
-  const visit = async (email: string, path: string, form?: Record<string, string>) =>
+  const visit = async (email: string, path: string, form?: Record<string, string>, as = ["connect-pages", "member"]) =>
     admin(
       new Request(`http://admin.test${path}`, {
-        headers: { cookie: `x=1; hub_login=${await token("login", email)}`, "sec-fetch-site": "same-origin" },
+        headers: { authorization: `Bearer ${await token(as[0]!, email, as[1])}`, "sec-fetch-site": "same-origin" },
         ...(form ? { method: "POST", body: new URLSearchParams(form) } : {}),
       }),
     )
@@ -62,8 +62,13 @@ test("each person has connections, approvals and a log of their own", async () =
   await visit("b@x.com", "/connections/wiki/remove", {})
   expect(await listed("a@x.com")).toEqual(["wiki"])
 
-  // A sign-in is no agent's token, and who was never let in gets nothing.
-  expect(await listed("a@x.com", "login")).toBe(403)
+  // Neither side takes the other's token: with its own an agent could otherwise approve its writes.
+  expect(await listed("a@x.com", "connect-pages")).toBe(403)
+  expect((await visit("a@x.com", "/connections", undefined, ["connect", "admin"])).status).toBe(403)
+  const links = async (role: string) => (await visit("a@x.com", "/connections", undefined, ["connect-pages", role])).text()
+  expect(await links("member")).not.toContain('href="/people"')
+  expect(await links("admin")).toContain('href="/people"')
+  // Who was never let in gets nothing.
   expect(await listed("c@x.com")).toBe(403)
   expect((await visit("c@x.com", "/")).status).toBe(403)
 })

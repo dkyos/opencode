@@ -2,7 +2,7 @@
  * The hub on Cloud Run. The same image runs as three services, by ROLE:
  *
  *   app       signs people in with Google and passes on to their cell, which it makes on Cloud Run
- *   admin     the pages for admins, with a sign-in of its own. One instance at most, as members.ts wants it
+ *   admin     the pages for admins and everybody's connections, with a sign-in of its own. One instance at most, as members.ts wants it
  *   service   what the cells, the connection gateway and Cloud Scheduler call, each with a key or token of its own that is
  *             checked here. One instance at most: it holds what running calls may cost
  *
@@ -17,6 +17,7 @@ import { createAdmin } from "./admin"
 import { createAudit } from "./audit"
 import { bucketObjects } from "./bucket"
 import { createCare, forgetAt } from "./care"
+import { connectPages } from "./connect-pages"
 import { createFront } from "./front"
 import { identityTokens, runApi } from "./google"
 import { createKeys } from "./keys"
@@ -98,8 +99,17 @@ if (role === "admin") {
     usage,
     forget,
   })
-  const login = signIn(env("ADMIN_URL"), 7, "관리자의 Google 계정으로 로그인해 주세요.")
-  const pages = createAdmin({ check: login.check, members, cells: made, usage, audit, care, app: env("APP_URL") })
+  const login = signIn(env("ADMIN_URL"), 7, "연결과 관리 화면이에요. 에이전트와 같은 Google 계정으로 로그인해 주세요.")
+  const pages = createAdmin({
+    check: login.check,
+    members,
+    cells: made,
+    usage,
+    audit,
+    care,
+    connect: connectPages({ url: env("CONNECT_PAGES_URL"), keys }),
+    app: env("APP_URL"),
+  })
   listen(login.wrap(pages))
 }
 

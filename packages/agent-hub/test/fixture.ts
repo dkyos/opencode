@@ -68,6 +68,7 @@ export async function hub() {
     objects,
     cells,
     steps,
+    connect: async (_req: Request, member: { email: string }) => new Response(`connections of ${member.email}`),
     check: async (req: Request) => req.headers.get("test-user") ?? undefined,
   }
 }

@@ -18,16 +18,19 @@ const GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs"
 export function hubChecks(options: { url: string; publicKey: string; serviceKey: string }) {
   const key = importJWK(JSON.parse(options.publicKey) as JWK, "EdDSA")
   const known = new Map<string, { active: boolean; at: number }>()
-  const read = async (audience: string, token: string | undefined) => {
+  const read = async (audience: string, req: Request) => {
+    const token = /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1]
     if (!token) return undefined
     const result = await jwtVerify(token, await key, { issuer: "agent-hub", audience, algorithms: ["EdDSA"] }).catch(() => undefined)
-    return result && String(result.payload.email).toLowerCase()
+    return result && { email: String(result.payload.email).toLowerCase(), admin: result.payload.role === "admin" }
   }
   return {
     /** The person whose agent calls, by a token the hub made for its cell. */
-    agent: (async (req) => read("connect", /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1])) satisfies Check,
-    /** On this machine: the hub's own sign-in, which comes along as cookies do not care about ports. */
-    link: (async (req) => read("login", /(?:^|; )hub_login=([^;]+)/.exec(req.headers.get("cookie") ?? "")?.[1])) satisfies Check,
+    agent: (async (req) => (await read("connect", req))?.email) satisfies Check,
+    /** Whoever signed in at the hub's pages, which pass on what they ask for here. */
+    pages: (async (req) => (await read("connect-pages", req))?.email) satisfies Check,
+    /** Whether that is an admin, for the links on the page. */
+    admin: async (req: Request) => (await read("connect-pages", req))?.admin === true,
     /** The hub itself. */
     service: (req: Request) => {
       const given = Buffer.from(/^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1] ?? "")

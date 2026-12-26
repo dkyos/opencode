@@ -1,5 +1,5 @@
 /** The two sides over one store: the same for all who are let in, or with a part of its own for each person. */
-import { createAdminSide } from "./admin"
+import { createAdminSide, type AdminHub } from "./admin"
 import { createApprovals } from "./approvals"
 import type { Check } from "./auth"
 import { createConnections } from "./connections"
@@ -7,7 +7,7 @@ import { createLog } from "./log"
 import { createAgentSide } from "./mcp"
 import { partOf, type Store } from "./store"
 
-export function createSides(options: { store: Store; local: boolean; origin: string; shared: boolean }) {
+export function createSides(options: { store: Store; local: boolean; origin: string; shared: boolean; hub?: AdminHub }) {
   const { local, origin } = options
   const make = (owner: string) => {
     const store = options.shared ? options.store : partOf(options.store, owner)
@@ -18,7 +18,7 @@ export function createSides(options: { store: Store; local: boolean; origin: str
     }
     const check = async () => owner
     return {
-      admin: createAdminSide({ ...parts, origin, check }),
+      admin: createAdminSide({ ...parts, origin, check, hub: options.hub }),
       agent: createAgentSide({ ...parts, admin: origin, check }),
     }
   }

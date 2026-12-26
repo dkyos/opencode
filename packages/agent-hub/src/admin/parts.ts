@@ -1,4 +1,5 @@
 /** What the admin's pages are made of. */
+import { NAV_STYLE } from "@opencode/agent-connect/nav"
 import { html, time, type Html } from "@opencode/agent-connect/page"
 import { ACTS, type Audit } from "../audit"
 import type { Care } from "../care"
@@ -161,9 +162,9 @@ export function chart(days: [string, Count][]) {
     </details>`
 }
 
-export const STYLE = `
+export const STYLE = `${NAV_STYLE}
 :root{--fill:light-dark(#2a78d6,#3987e5)}
-main{max-width:1040px}nav{gap:4px 20px;flex-wrap:wrap;justify-content:flex-start}nav a{padding:6px 0}nav a:last-child{margin-left:auto;font-weight:400}
+main{max-width:1040px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:0 0 20px}.tiles>div{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .tiles dt{font-size:14px}.tiles dd{font-size:26px;font-weight:650;line-height:1.3}.tiles small{font-weight:400}
 .meter{height:6px;border-radius:3px;background:var(--panel);margin-top:8px;overflow:hidden}.meter i{display:block;height:100%;background:var(--fill)}
@@ -172,6 +173,6 @@ main{max-width:1040px}nav{gap:4px 20px;flex-wrap:wrap;justify-content:flex-start
 .bars>div{flex:1;max-width:48px;position:relative;display:flex;align-items:flex-end}.bars i{width:100%;background:var(--fill);border-radius:4px 4px 0 0}.bars>div:hover{background:var(--panel)}
 .bars span{display:none;position:absolute;bottom:100%;left:0;z-index:1;background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px;white-space:nowrap}.bars span b{display:block}.bars>div:nth-last-child(-n+5):not(:nth-child(-n+5)) span{left:auto;right:0}.bars>div:is(:hover,:focus) span{display:block}
 .ends{display:flex;justify-content:space-between}.find{display:flex;gap:8px;margin:16px 0}.find input{flex:1}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 16px}
-button.stop{background:var(--warn);border-color:var(--warn)}.bar [aria-current]{border-color:var(--ink)}summary{padding:9px 0;font-weight:600}nav [aria-current]{text-decoration:underline;text-underline-offset:6px}td a,.note a{color:inherit;text-underline-offset:3px}
-@media(max-width:560px){nav a:last-child{margin-left:0}.tiles{grid-template-columns:1fr 1fr}.tiles dd{font-size:21px}}
+button.stop{background:var(--warn);border-color:var(--warn)}.bar [aria-current]{border-color:var(--ink)}summary{padding:9px 0;font-weight:600}td a,.note a{color:inherit;text-underline-offset:3px}
+@media(max-width:560px){.tiles{grid-template-columns:1fr 1fr}.tiles dd{font-size:21px}}
 `

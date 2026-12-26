@@ -1,7 +1,8 @@
 /**
  * The connection gateway. The same image runs as two Cloud Run services, by ROLE:
  *
- *   admin   the user connects servers, grades tools and approves writes. Behind IAP; with a hub it signs people in itself
+ *   admin   the user connects servers, grades tools and approves writes. Behind IAP; with a hub behind the hub's
+ *           own pages, which sign people in and pass on what they ask for
  *   mcp     for the chat app's service account only: calls the tools
  *
  * ROLE=local runs both on this machine without sign-in, on PORT and PORT+1, with its records in DATA_DIR.
@@ -11,7 +12,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { agentCheck, hubChecks, userCheck, type Check } from "./auth"
 import { env, envList, serve } from "./serve"
-import { googleSignIn } from "./signin"
 import { createSides } from "./sides"
 import { firestore, metadataToken, sealed, sqlite } from "./store"
 
@@ -41,14 +41,10 @@ const store = local
 const hub = process.env.HUB_URL
   ? hubChecks({ url: env("HUB_URL"), publicKey: env("HUB_PUBLIC_KEY"), serviceKey: env("HUB_SERVICE_KEY") })
   : undefined
-const admin = local ? `http://localhost:${port}` : new URL(env("ADMIN_URL")).origin
+const admin = local && !hub ? `http://localhost:${port}` : new URL(env("ADMIN_URL")).origin
 
-const signIn =
-  hub && role === "admin"
-    ? googleSignIn({ clientId: env("LOGIN_CLIENT_ID"), url: admin, secret: env("CONNECT_KEY"), days: 7 })
-    : undefined
 const user = (): Check => {
-  if (hub) return hub.members(signIn?.check ?? hub.link)
+  if (hub) return hub.members(hub.pages)
   return local ? async () => "local" : userCheck({ audience: env("IAP_AUDIENCE"), emails: emails("ADMIN_EMAILS") })
 }
 const agent = (): Check => {
@@ -56,14 +52,21 @@ const agent = (): Check => {
   if (local) return async () => "local"
   return agentCheck({ audience: env("MCP_AUDIENCE"), emails: emails("AGENT_EMAILS"), platform: process.env.PLATFORM_AUTH === "1" })
 }
-const sides = createSides({ store, local, origin: admin, shared: !hub })
+const sides = createSides({ store, local, origin: admin, shared: !hub, hub: hub && { app: env("APP_URL"), admin: hub.admin } })
 
 function listen(port: number, handle: (req: Request) => Promise<Response>) {
   // Without a sign-in nobody else on the network may reach it.
   const server = serve({ port, hostname: local ? "127.0.0.1" : "0.0.0.0", maxBody: 4 * 1024 * 1024 }, handle)
   process.on("SIGTERM", () => void server.stop().then(() => process.exit(0)))
 }
-if (role !== "mcp") listen(port, signIn ? signIn.wrap(sides.admin(user())) : sides.admin(user()))
+const adminSide = sides.admin(user())
+if (role !== "mcp")
+  listen(port, async (req) => {
+    // Whoever comes here directly, by an old link: the pages are at the hub's address.
+    if (!hub || req.method !== "GET" || req.headers.has("authorization")) return adminSide(req)
+    const { pathname, search } = new URL(req.url)
+    return Response.redirect(admin + (pathname === "/" ? "/connections" : pathname + search), 303)
+  })
 const agentSide = sides.agent(agent())
 if (role !== "admin")
   listen(local ? port + 1 : port, async (req) => {

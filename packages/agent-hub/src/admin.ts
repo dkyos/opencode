@@ -1,8 +1,9 @@
 /**
- * For admins, at an address of its own: how the app is used, who may use it, their data, the record of it all and the
+ * At an address of its own: the connections of everybody (connect-pages.ts) and, for admins, how the app is used, who may use it, their data, the record of it all and the
  * limits. It shows how much people use their agents and never what they write to them.
  */
-import { html, pageOf, time, to, type Html } from "@opencode/agent-connect/page"
+import { nav } from "@opencode/agent-connect/nav"
+import { html, pageOf, to, type Html } from "@opencode/agent-connect/page"
 import { change } from "./admin/actions"
 import { data } from "./admin/data"
 import { overview } from "./admin/overview"
@@ -12,11 +13,10 @@ import { settings } from "./admin/settings"
 import type { Audit } from "./audit"
 import type { Care } from "./care"
 import type { Cells } from "./cells"
+import { isConnectPage } from "./connect-pages"
 import type { Check } from "./front"
-import { Refused, type Members } from "./members"
+import { Refused, type Member, type Members } from "./members"
 import type { Usage } from "./usage"
-
-const PAGES = { "/": "현황", "/people": "구성원", "/data": "데이터", "/audit": "기록", "/settings": "설정" }
 
 export function createAdmin(options: {
   check: Check
@@ -25,16 +25,17 @@ export function createAdmin(options: {
   usage: Usage
   audit: Audit
   care: Care
+  /** Answers for the pages of the connection gateway. */
+  connect: (req: Request, member: Member) => Promise<Response>
   /** The address of the app. */
   app: string
 }) {
   const { members, cells, usage, audit, care } = options
-  const page = (title: string, body: Html, status = 200) => {
-    const links = Object.entries(PAGES).map(
-      ([path, name]) => html`<a href="${path}" ${name === title ? html`aria-current="page"` : ""}>${name}</a>`,
-    )
-    return pageOf(html`${links}<a href="${options.app}">에이전트로 가기</a>`, title, body, status, STYLE)
-  }
+  const pageFor =
+    (admin: boolean) =>
+    (title: string, body: Html, status = 200) =>
+      pageOf(nav({ admin, app: options.app, title }), title, body, status, STYLE)
+  const page = pageFor(true)
 
   const desk: Desk = { members, cells, usage, audit, care, page }
   const missing = () => page("없는 페이지예요", html`<a class="button" href="/">처음으로</a>`, 404)
@@ -42,14 +43,31 @@ export function createAdmin(options: {
   return async (req: Request): Promise<Response> => {
     const email = await options.check(req)
     const me = email ? await members.find(email) : undefined
-    if (!me?.active || me.role !== "admin")
+    const url = new URL(req.url)
+    if (!me?.active)
       return pageOf(
         html`<a href="${options.app}">에이전트로 가기</a>`,
-        "관리자만 볼 수 있어요",
-        html`<p>${email ? `${email} 계정은 관리자가 아니에요. ` : ""}<a href="/login">다른 계정으로 로그인</a></p>`,
+        "구성원만 볼 수 있어요",
+        html`<p>
+          ${email ? `${email} 계정은 아직 쓸 수 없어요. 에이전트에서 사용을 신청해 주세요. ` : ""}<a href="/login"
+            >다른 계정으로 로그인</a
+          >
+        </p>`,
         403,
       )
-    const url = new URL(req.url)
+    if (isConnectPage(url.pathname))
+      return options.connect(req, me).catch((err: Error) => {
+        console.error(`connect: ${err.message}`)
+        return pageFor(me.role === "admin")("연결 화면을 열지 못했어요", html`<p>잠시 뒤 다시 시도해 주세요.</p>`, 502)
+      })
+    if (me.role !== "admin") {
+      if (url.pathname === "/" && req.method === "GET") return to("/connections")
+      return pageFor(false)(
+        "관리자만 볼 수 있어요",
+        html`<p>${me.email} 계정은 관리자가 아니에요. <a href="/login">다른 계정으로 로그인</a></p>`,
+        403,
+      )
+    }
     try {
       if (req.method === "POST") {
         // The sign-in comes along from any page. The app's own address counts as another site, as its pages are the cells'.

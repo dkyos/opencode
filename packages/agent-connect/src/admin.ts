@@ -2,8 +2,9 @@
 import type { Approval, Approvals } from "./approvals"
 import type { Check } from "./auth"
 import { Refused, type Connection, type Connections } from "./connections"
-import { html, pageOf, post, raw, time, to, visible, type Html } from "./page"
 import type { Log } from "./log"
+import { nav, NAV_STYLE } from "./nav"
+import { html, pageOf, post, raw, time, to, visible, type Html } from "./page"
 import { confirmed, gradeOf, isOrder, suggest, toolHash, type Grade, type Tool } from "./policy"
 
 const GRADES: Record<Grade, string> = { read: "읽기", write: "쓰기 (매번 승인)", block: "차단" }
@@ -25,6 +26,9 @@ const OUTCOMES = {
   unknown: "알 수 없음",
 }
 
+/** With a hub these pages are at the address of its own, with its links on top. */
+export type AdminHub = { app: string; admin: (req: Request) => Promise<boolean> }
+
 export function createAdminSide(options: {
   connections: Connections
   approvals: Approvals
@@ -32,10 +36,11 @@ export function createAdminSide(options: {
   check: Check
   /** This service's own address, where sign-ins come back to. */
   origin: string
+  hub?: AdminHub
 }) {
   const { connections, approvals, log } = options
 
-  async function home() {
+  async function home(page: Page) {
     const [list, asked] = await Promise.all([connections.list(), approvals.list()])
     const open = asked.filter(approvals.open)
     return page(
@@ -101,11 +106,12 @@ export function createAdminSide(options: {
             <label class="in"><input type="checkbox" name="broker" /> 증권 계좌 연결 (읽기 전용, 주문 도구 차단)</label>
             <button>추가</button>
           </form>
-        </section>`,
+        </section>
+        <p><a href="/log">연결 기록 보기</a></p>`,
     )
   }
 
-  async function connectionPage(connection: Connection, refresh: boolean) {
+  async function connectionPage(page: Page, connection: Connection, refresh: boolean) {
     let problem = ""
     if (refresh)
       await connections.tools(connection).catch((err: Error) => {
@@ -179,7 +185,7 @@ export function createAdminSide(options: {
     </div>`
   }
 
-  function approvalPage(item: Approval) {
+  function approvalPage(page: Page, item: Approval) {
     const open = approvals.open(item)
     const rows = Object.entries(item.args)
     return page(
@@ -225,10 +231,10 @@ export function createAdminSide(options: {
     )
   }
 
-  async function logPage() {
+  async function logPage(page: Page) {
     const list = await log.list()
     return page(
-      "기록",
+      "연결 기록",
       list.length
         ? html`<div class="log">
             ${list.map(
@@ -248,7 +254,7 @@ export function createAdminSide(options: {
     )
   }
 
-  async function change(req: Request, path: string[], user: string) {
+  async function change(page: Page, req: Request, path: string[], user: string) {
     const form = await req.formData()
     const text = (key: string) => String(form.get(key) ?? "")
     const [section, name = "", action] = path
@@ -271,7 +277,7 @@ export function createAdminSide(options: {
     }
     if (section === "connections") {
       const connection = await connections.get(name)
-      if (!connection) return missing()
+      if (!connection) return missing(page)
       const back = `/connections/${name}`
       if (action === "login") {
         const url = await connections.login(name, `${options.origin}/oauth/callback`)
@@ -288,7 +294,7 @@ export function createAdminSide(options: {
       }
       if (action === "remove") {
         await connections.remove(name)
-        return to("/")
+        return to("/connections")
       }
       if (action === "grades") {
         const hashes = form.getAll("hash").map(String)
@@ -311,44 +317,49 @@ export function createAdminSide(options: {
       if (!item) throw new Refused("이미 답했거나 시간이 지난 요청이에요.")
       return to(`/approvals/${name}`)
     }
-    return missing()
+    return missing(page)
   }
 
-  async function route(req: Request, user: string) {
+  async function route(page: Page, req: Request, user: string) {
     const url = new URL(req.url)
     const path = url.pathname.split("/").filter(Boolean)
     if (req.method === "POST") {
-      // The IAP cookie comes along from any site, but only this one's own pages may post.
+      // The sign-in comes along from any site, but only this one's own pages may post.
       if (req.headers.get("sec-fetch-site") !== "same-origin")
         return new Response("cross-site request refused", { status: 403 })
-      return change(req, path, user)
+      return change(page, req, path, user)
     }
     if (req.method !== "GET") return new Response("method not allowed", { status: 405 })
-    if (path.length === 0) return home()
-    if (url.pathname === "/log") return logPage()
+    if (path.length === 0 || url.pathname === "/connections") return home(page)
+    if (url.pathname === "/log") return logPage(page)
     if (url.pathname === "/oauth/callback")
       return to(`/connections/${await connections.finish(url.searchParams)}?refresh=1`)
     const [section, name = ""] = path
     if (path.length === 2 && section === "connections") {
       const connection = await connections.get(name)
-      return connection ? connectionPage(connection, url.searchParams.has("refresh")) : missing()
+      return connection ? connectionPage(page, connection, url.searchParams.has("refresh")) : missing(page)
     }
     if (path.length === 2 && section === "approvals") {
       const item = await approvals.read(name)
-      return item ? approvalPage(item) : missing()
+      return item ? approvalPage(page, item) : missing(page)
     }
-    return missing()
+    return missing(page)
   }
 
   return async (req: Request): Promise<Response> => {
     const user = await options.check(req)
     if (!user) return new Response("forbidden", { status: 403 })
-    return route(req, user).catch((err: Error) => {
+    const admin = await options.hub?.admin(req)
+    const page: Page = (title, body, status) =>
+      options.hub
+        ? pageOf(nav({ admin: admin === true, app: options.hub.app, title }), title, body, status, NAV_STYLE)
+        : pageOf(html`<a href="/">연결 게이트웨이</a><a href="/log">연결 기록</a>`, title, body, status)
+    return route(page, req, user).catch((err: Error) => {
       if (!(err instanceof Refused)) console.error(`admin: ${err.stack ?? err}`)
       return page(
         "하지 못했어요",
         html`<p class="error">${err.message}</p>
-          <a class="button" href="/">처음으로</a>`,
+          <a class="button" href="/connections">처음으로</a>`,
         err instanceof Refused ? 400 : 502,
       )
     })
@@ -357,6 +368,5 @@ export function createAdminSide(options: {
 
 const host = (url: string) => new URL(url).host
 const ago = (at: number) => `${Math.max(0, Math.round((Date.now() - at) / 60_000))}분 전`
-const page = (title: string, body: Html, status = 200) =>
-  pageOf(html`<a href="/">연결 게이트웨이</a><a href="/log">기록</a>`, title, body, status)
-const missing = () => page("없는 페이지예요", html`<a class="button" href="/">처음으로</a>`, 404)
+type Page = (title: string, body: Html, status?: number) => Response
+const missing = (page: Page) => page("없는 페이지예요", html`<a class="button" href="/connections">처음으로</a>`, 404)
