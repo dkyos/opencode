@@ -55,6 +55,9 @@ test("a mistyped setting keeps the limits, 0 turns them off", () => {
   expect(loopConfig("/p", { AGENT_STEPS: "many", AGENT_BUDGET_USD: "-1" })).toEqual(loopConfig("/p", {}))
   expect(loopConfig("/p", { AGENT_STEPS: "0", AGENT_BUDGET_USD: "0", AUTO_MODELS: "" })).toEqual({
     permissions: expect.arrayContaining([{ action: "openwiki_trash_page", resource: "*", effect: "ask" }]),
+    policies: expect.arrayContaining([
+      { action: "experimental.tool.auto", resource: "openwiki_trash_page:*", effect: "deny" },
+    ]),
     plugins: [{ package: "/p", options: { budget: 0 } }],
   })
 })

@@ -8,6 +8,11 @@ const ACTIONS: Record<string, string> = {
   write: "파일을 쓰려고 합니다",
   read: "파일을 읽으려고 합니다",
   webfetch: "웹 페이지를 읽으려고 합니다",
+  openwiki_add_comment: "OpenWiki 페이지에 댓글을 달려고 합니다",
+  openwiki_add_database_row: "OpenWiki 데이터베이스에 행을 추가하려고 합니다",
+  openwiki_add_html: "OpenWiki 페이지에 HTML을 붙이려고 합니다",
+  openwiki_create_page: "OpenWiki 페이지를 만들려고 합니다",
+  openwiki_upload_file: "OpenWiki 페이지에 파일을 올리려고 합니다",
   openwiki_update_page: "OpenWiki 페이지를 수정하려고 합니다",
   openwiki_trash_page: "OpenWiki 페이지를 휴지통으로 옮기려고 합니다",
   external_directory: "작업 폴더 밖에 접근하려고 합니다",
@@ -45,9 +50,12 @@ export function PermissionPrompt({ request }: { request: PermissionRequest }) {
         <button className="btn ghost" disabled={pending} onClick={() => void reply("reject")}>
           거절
         </button>
-        <button className="btn ghost" disabled={pending} onClick={() => void reply("always")}>
-          항상 허용
-        </button>
+        {/* The server asks for these every time, so "always" would promise what it does not do. */}
+        {request.metadata?.required === true ? null : (
+          <button className="btn ghost" disabled={pending} onClick={() => void reply("always")}>
+            항상 허용
+          </button>
+        )}
         <button className="btn primary" disabled={pending} onClick={() => void reply("once")}>
           이번만 허용
         </button>

@@ -13,7 +13,7 @@ browser ──IAP (Google login)──▶ gateway :8080 ──Basic auth──�
   - Sidebar with sessions grouped by date
   - Centered conversation column with the composer docked at the bottom
   - Streaming text, collapsible tool calls and reasoning
-  - Permission prompts (allow once, always, or reject)
+  - Permission prompts (allow once, always, or reject; no "always" for tools that must ask each time)
   - Model picker and a stop button
 - **Gateway** (`server/gateway.ts`, Bun): starts `opencode serve --service` on loopback with a random password
   and proxies `/api`, `/auth` and `/openapi.json` to it. It re-checks IAP for every request.
@@ -163,7 +163,9 @@ Settings → 커넥터 adds remote MCP servers for every project (`server/connec
   a client ID (and secret) made for that address.
 - Or a fixed bearer token. It cannot be combined with OAuth.
 - OpenWiki: add `https://<openwiki-mcp host>/mcp` under the name `openwiki`. `MCP_REDIRECT_HOSTS` of both OpenWiki services has
-  to list this app's host. Under that name, changing or trashing a page asks first (`ASK` in `server/loop.ts`), in the CLI too.
+  to list this app's host. Under that name, every tool that writes asks first, each time (`ASK` in `server/loop.ts`), in
+  the CLI too. Tools of other connectors run without asking.
+- Schedules (opencode's automations) are off in the web app until it has a page to see and stop them.
 - Tokens are not shown again in the app, but they are not encrypted beyond what the disk and the bucket do, and the agent's
   shell can read them. Give connectors the narrowest access that works.
 - Removing a connector deletes its stored sign-in; revoke the access at the service too.

@@ -13,8 +13,19 @@ import { createStyles, styleFile } from "./styles"
 
 export const AUTO_MODELS = "google-vertex/gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-4-neon"
 
-/** Tools of the "openwiki" connector that change or remove what is there: each call asks the user first. */
-const ASK = ["openwiki_update_page", "openwiki_trash_page"]
+/** Tools of the "openwiki" connector that write: each call asks the user first, whatever was allowed before. */
+const ASK = [
+  "openwiki_add_comment",
+  "openwiki_add_database_row",
+  "openwiki_add_html",
+  "openwiki_create_page",
+  "openwiki_trash_page",
+  "openwiki_update_page",
+  "openwiki_upload_file",
+]
+
+/** Schedules are off in the web app, which has no page yet to see or stop them. The CLI keeps them. */
+export const WEB_CONFIG = { automations: false }
 
 export function loopConfig(plugin: string, env: Record<string, string | undefined> = process.env) {
   const steps = positive(env.AGENT_STEPS, 30)
@@ -22,6 +33,8 @@ export function loopConfig(plugin: string, env: Record<string, string | undefine
   const agents = ["build", "general", "explore"]
   return {
     permissions: ASK.map((action) => ({ action, resource: "*", effect: "ask" })),
+    // Without this an "always" would answer every later call.
+    policies: ASK.map((action) => ({ action: "experimental.tool.auto", resource: `${action}:*`, effect: "deny" })),
     ...(steps ? { agents: Object.fromEntries(agents.map((id) => [id, { steps: Math.ceil(steps) }])) } : {}),
     ...(auto ? { providers: { [auto.provider]: { models: { auto: { modelID: auto.models[0], name: "Auto" } } } } } : {}),
     plugins: [
@@ -58,7 +71,7 @@ if (import.meta.main) {
   console.log(
     JSON.stringify({
       ...(model ? { model } : {}),
-      ...(plugin ? {} : { instructions: [styleFile(dataDir())] }),
+      ...(plugin ? {} : { ...WEB_CONFIG, instructions: [styleFile(dataDir())] }),
       ...loopConfig(plugin ?? resolve(import.meta.dir, "../plugin")),
     }),
   )

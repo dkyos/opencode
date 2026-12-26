@@ -12,7 +12,7 @@
  */
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
 import * as State from "./state"
-import { autoModels, loopConfig } from "./loop"
+import { autoModels, loopConfig, WEB_CONFIG } from "./loop"
 import { RATE, createRate } from "./rate"
 import { createProjects, PREFIX as PROJECTS } from "./projects"
 import { AUTO_STEPS, createAutoSteps } from "./auto"
@@ -81,6 +81,7 @@ const configContent =
     websearch: { provider: "random" },
     // Written by styles.ts: how replies are to be written, and what the chat can draw.
     instructions: [styleFile(State.dataDir())],
+    ...WEB_CONFIG,
     ...loopConfig(process.env.PLUGIN_DIR ?? join(import.meta.dir, "..", "plugin")),
   })
 let child: Bun.Subprocess | undefined
