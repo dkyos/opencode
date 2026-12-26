@@ -3,7 +3,7 @@ import type { OpenCodeClient } from "@opencode/client"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createDuties, DUTIES, parsePlan, type Duties } from "../server/duties"
+import { createDuties, DUTIES, parseLessons, parsePlan, type Duties } from "../server/duties"
 import { createFlows, FLOWS } from "../server/flows"
 import { headline, plain } from "../src/plain"
 
@@ -97,6 +97,46 @@ test("answers and refusals reach the next plan", async () => {
   expect(last).toContain('질문 "언제요?"에 대한 답: 금요일')
   expect(after.duties[0]!.inbox).toEqual([])
   expect(after.duties[0]!.tasks[0]!.state).toBe("dropped")
+})
+
+test("the agent learns from corrections before its next work, and the user can take it back", async () => {
+  const learning = (text: string) => text.includes("<feedback>")
+  let lessons: object[] = []
+  const { prompts, call, decide, settle } = setup((text) => {
+    if (learning(text)) return JSON.stringify({ lessons })
+    return planning(text) ? plan(prompts.length === 1 ? [{ title: "올리기", work: "초안", write: "올리기" }] : []) : "x"
+  }, 0.01)
+  const id = (await call("", "POST", duty)).duties[0]!.id
+  await call(`/${id}/start`, "POST", {})
+  const now = await settle()
+  expect(prompts.some((item) => learning(item.text))).toBe(false)
+  await decide(now.waiting[0]!.id, { action: "revise", text: "표로 써 주세요" })
+  await settle()
+  lessons = [{ text: "결과는 표로 정리한다", from: 1 }, { text: "근거 없음", from: 9 }]
+  const before = prompts.length
+  await call(`/${id}/start`, "POST", {})
+  const learned = (await settle()).duties[0]!
+  expect(learned.lessons!.map(({ text, said }) => ({ text, said }))).toEqual([{ text: "결과는 표로 정리한다", said: "표로 써 주세요" }])
+  expect(learned.feedback).toEqual([])
+  const [thought, planned] = prompts.slice(before)
+  expect(learning(thought!.text)).toBe(true)
+  expect(thought!.rules).toEqual([{ action: "*", resource: "*", effect: "deny" }] as never)
+  expect(planned!.text).toContain("- 결과는 표로 정리한다")
+
+  lessons = [{ text: "결과는 세 줄로 쓴다", from: 1, replaces: learned.lessons![0]!.id }]
+  await call(`/${id}/tell`, "POST", { text: "표 말고 세 줄로요" })
+  const changed = (await settle()).duties[0]!.lessons!
+  expect(changed.map((item) => item.text)).toEqual(["결과는 세 줄로 쓴다"])
+  expect((await call(`/${id}/lesson`, "POST", { id: changed[0]!.id, text: "" })).duties[0]!.lessons).toEqual([])
+})
+
+test("work goes on when nothing can be learned", async () => {
+  const { prompts, call, settle } = setup((text) => (planning(text) ? plan([]) : "no json"))
+  const id = (await call("", "POST", duty)).duties[0]!.id
+  await call(`/${id}/tell`, "POST", { text: "안녕" })
+  await settle()
+  expect(prompts.map((item) => planning(item.text))).toEqual([false, true])
+  expect(parseLessons('{"lessons": [{"text": "a", "from": 0}, {"text": "", "from": 1}]}', [{ said: "x", about: "" }])).toEqual([])
 })
 
 test("work ends at the daily limit, and rounds have an end", async () => {

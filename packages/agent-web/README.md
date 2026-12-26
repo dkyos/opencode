@@ -124,6 +124,10 @@ starts by a schedule, by hand, or when the user answers or tells the agent somet
    for the user, who approves it, sends it back with a comment or refuses it. The next plan sees the reasons.
 3. **Again** while tasks get done, three plans a shift at most. What waits for the user does not hold up the rest.
 
+- A shift starts with a look back at what the user said since the last one: answers, corrections, reasons of refusals. The
+  agent keeps what holds for later work as lessons (배운 것), at most two a shift, and follows them. It has no tools for that
+  and sees only the user's words, so a page it read cannot teach it. Each lesson shows the words it is from; the user can
+  change or remove it. The idea is the reflection of [Letta Code](https://github.com/letta-ai/letta-code).
 - What the user reads is asked for in short, plain sentences without page ids (`STYLE`); `src/plain.ts` takes out what is left.
 - A plan is data: it is read with limits and cannot give a task more rights than a flow has.
 - The budget per day is part of `FLOWS_DAILY_USD` and checked before the agent works, so the step that crosses it still
@@ -135,6 +139,9 @@ starts by a schedule, by hand, or when the user answers or tells the agent somet
 기억 (`server/memory.ts`) is sent with every chat, from `agent-memory.md` under opencode's `instructions`. The agent suggests
 entries with `remember`; they count once the user agrees, since a page it read could otherwise plant instructions for every
 later chat. This guards against mistakes and simple injection, not against an agent that edits the files in its shell.
+
+"지난 대화에서 찾기" looks through what the user said in the chats of the last two weeks, or since the last look, and suggests up
+to five more. It runs only when asked, without tools, and counts toward `FLOWS_DAILY_USD`.
 
 ## Agent loop
 

@@ -3200,7 +3200,16 @@ button:disabled {
 .task-list .chip.failed {
   color: var(--danger);
 }
-.connector-list li > .flow-add {
+.look-note {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.task-list .link {
+  flex: none;
+  padding: 0;
+}
+:is(.connector-list, .task-list) li > .flow-add {
   flex: 1;
   margin: 0;
 }

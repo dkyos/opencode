@@ -73,6 +73,10 @@ export type Run = {
   calls?: number
   /** The agent (duties.ts) whose work this is. */
   duty?: string
+  /** Only thinks about what it is given: no tools, no chat to go on with, and no news about it. */
+  bare?: boolean
+  /** What the user said when sending the work back or refusing it. */
+  said?: string[]
   /** What the last agent step answered. */
   output: string
   cost: number
@@ -89,6 +93,7 @@ const READS = [
   ...["read", "glob", "grep", "websearch", "execute"],
   ...["search", "get_page", "list_pages", "list_spaces", "query_database", "read_file"].map((name) => `openwiki_${name}`),
 ]
+const NONE = [{ action: "*", resource: "*", effect: "deny" as const }]
 export const readOnly = (connections: string[]) => [
   { action: "*", resource: "*", effect: "deny" as const },
   // The connection gateway asks the user before a write itself.
@@ -199,6 +204,7 @@ export function createFlows(options: {
     Object.assign(run, { state: result, ended: Date.now(), ...(note ? { note } : {}) })
     save()
     listener()
+    if (run.bare) return
     // An agent tells about its work as a whole.
     if (run.duty && result !== "failed") return
     if (result === "stopped" || (result === "done" && run.quiet && run.output.trim().startsWith(NOTHING))) return
@@ -236,7 +242,7 @@ export function createFlows(options: {
 
   async function judge(run: Run, criterion: string) {
     const id = `${run.session}_check_${attempt(run)}`
-    await create(id, `검사: ${run.name}`, run, [{ action: "*", resource: "*", effect: "deny" }])
+    await create(id, `검사: ${run.name}`, run, NONE)
     // Out of the list of chats; it is one opinion and nothing to go on with.
     await client.session.update({ sessionID: id, archived: true })
     const answer = await ask(
@@ -281,14 +287,16 @@ export function createFlows(options: {
       return save()
     }
     // The first step made the session; the rights are the step's own.
-    const rights = step.type === "write" ? [] : readOnly(options.connections?.() ?? [])
+    const rights = run.bare ? NONE : step.type === "write" ? [] : readOnly(options.connections?.() ?? [])
     await create(run.session, run.name, run, rights)
     // An agent's plan is not a chat to go on with.
-    await client.session.update({ sessionID: run.session, permissions: rights, ...(run.duty && run.steps.length === 1 && run.name.startsWith(PLAN) ? { archived: true } : {}) })
+    await client.session.update({ sessionID: run.session, permissions: rights, ...(run.bare || (run.duty && run.steps.length === 1 && run.name.startsWith(PLAN)) ? { archived: true } : {}) })
     const last = !run.steps.slice(run.step + 1).some((item) => item.type !== "check")
     const text = run.feedback
       ? `${run.tries ? "검사에서 고칠 점이 나왔어요." : "사용자가 고쳐 달라고 했어요."} 고쳐서 전체 결과를 다시 써 주세요.\n\n${run.feedback}`
-      : [
+      : run.bare
+        ? step.text
+        : [
           step.text,
           step.type === "agent"
             ? "(업무로 실행 중이에요. 이 단계에서는 읽기만 할 수 있고, 중간에 물어볼 사람이 없어요. 수치와 사실에는 출처를 적어 주세요.)"
@@ -330,7 +338,7 @@ export function createFlows(options: {
     launch({ flow: flow.id, name, version, steps, quiet, scheduled })
   }
 
-  function launch(of: Pick<Run, "flow" | "name" | "version" | "steps" | "quiet" | "scheduled" | "duty" | "calls">) {
+  function launch(of: Pick<Run, "flow" | "name" | "version" | "steps" | "quiet" | "scheduled" | "duty" | "calls" | "bare">) {
     if (spent() >= limit) throw new Refused(`오늘 업무에 쓸 비용($${limit})을 다 썼어요.`)
     const id = `${Date.now().toString(36)}${randomBytes(4).toString("hex")}`
     const run: Run = {
@@ -385,6 +393,7 @@ export function createFlows(options: {
 
   function decide(run: Run, action: unknown, text: string) {
     if (run.ended) throw new Refused("이미 끝난 실행이에요.")
+    if (text) run.said = [...(run.said ?? []), text]
     if (action === "stop") {
       end(run, "stopped", text || "사용자가 멈췄어요.")
       return void client.session.interrupt({ sessionID: run.session }).catch(() => {})

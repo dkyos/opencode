@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import type { Duties, Duty, Task, TaskState } from "../../server/duties"
+import type { Duties, Duty, Lesson, Task, TaskState } from "../../server/duties"
 import { agentApi, recount } from "../agentApi"
 import { errorText } from "../api"
 import { headline, plain } from "../plain"
@@ -161,7 +161,7 @@ export function DutyPage() {
           onDelete={
             draft.id
               ? () => {
-                  if (!confirm(`'${draft.name}' 에이전트를 삭제할까요? 할 일과 메모도 지워져요.`)) return
+                  if (!confirm(`'${draft.name}' 에이전트를 삭제할까요? 할 일, 배운 것, 메모도 지워져요.`)) return
                   void run(`/${draft.id}`, "DELETE")
                   setDraft(undefined)
                 }
@@ -203,12 +203,12 @@ function QuestionCard({ task, from, busy, onSend }: { task: Task; from: string; 
 function DutyCard({ duty, busy, onAct, onEdit }: {
   duty: Duties["duties"][number]
   busy: boolean
-  onAct: (action: "start" | "stop" | "tell", body?: object) => Promise<boolean>
+  onAct: (action: "start" | "stop" | "tell" | "lesson", body?: object) => Promise<boolean>
   onEdit: () => void
 }) {
   const open = duty.tasks.filter((task) => !task.ended && task.state !== "question")
   const past = duty.tasks.filter((task) => task.ended && task.work).toReversed()
-  const status = duty.shift?.plan ? "할 일을 찾는 중" : duty.shift ? "일하는 중" : "쉬는 중"
+  const status = duty.shift?.learn ? "들은 말을 돌아보는 중" : duty.shift?.plan ? "할 일을 찾는 중" : duty.shift ? "일하는 중" : "쉬는 중"
   return (
     <article className="duty">
       <header>
@@ -247,6 +247,18 @@ function DutyCard({ duty, busy, onAct, onEdit }: {
           <TaskList tasks={past} />
         </details>
       ) : null}
+      {duty.lessons?.length ? (
+        <details>
+          <summary>배운 것 {duty.lessons.length}개</summary>
+          <ul className="task-list">
+            {duty.lessons
+              .toSorted((a, b) => b.at - a.at)
+              .map((lesson) => (
+                <LessonRow key={lesson.id} lesson={lesson} busy={busy} onSave={(text) => onAct("lesson", { id: lesson.id, text })} />
+              ))}
+          </ul>
+        </details>
+      ) : null}
       <details>
         <summary>목표와 메모</summary>
         <h4>목표</h4>
@@ -269,6 +281,48 @@ function DutyCard({ duty, busy, onAct, onEdit }: {
       </details>
       <Tell label="보내기" hint="이 에이전트에게 할 말" busy={busy} onSend={(text) => onAct("tell", { text })} />
     </article>
+  )
+}
+
+/** What the agent took from the user's words, which it shows, and the user can correct. */
+function LessonRow({ lesson, busy, onSave }: { lesson: Lesson; busy: boolean; onSave: (text: string) => Promise<boolean> }) {
+  const [text, setText] = useState<string>()
+  if (text !== undefined)
+    return (
+      <li>
+        <form
+          className="flow-add"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void onSave(text).then((ok) => ok && setText(undefined))
+          }}
+        >
+          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200} aria-label="배운 것 고치기" autoFocus />
+          <button type="button" className="btn ghost" onClick={() => setText(undefined)}>
+            취소
+          </button>
+          <button className="btn primary" disabled={busy || !text.trim()}>
+            저장
+          </button>
+        </form>
+      </li>
+    )
+  return (
+    <li>
+      <div>
+        <span>{lesson.text}</span>
+        <p className="cut" title={lesson.said}>
+          하신 말: “{lesson.said}”
+        </p>
+        <small>{time(lesson.at)}</small>
+      </div>
+      <button className="link" onClick={() => setText(lesson.text)}>
+        고치기
+      </button>
+      <button className="link" disabled={busy} onClick={() => confirm("이 내용을 잊게 할까요?") && void onSave("")}>
+        지우기
+      </button>
+    </li>
   )
 }
 

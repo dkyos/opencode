@@ -60,6 +60,28 @@ export function find(state: string, query: string): Found[] {
   }
 }
 
+/** What the user said in chats after `since`, the latest first. Flows and agents write their own prompts and are left out. */
+export function sayings(state: string, since: number, limit: number) {
+  const path = database(state)
+  if (!path) return []
+  const db = new Database(path, { readonly: true })
+  try {
+    return db
+      .query<{ session: string; at: number; data: string }, [number, number]>(
+        `SELECT m.session_id session, m.time_created at, m.data FROM session_message m JOIN session_v2 s ON s.id = m.session_id
+         WHERE m.type = 'user' AND m.time_created > ? AND s.parent_id IS NULL AND s.time_archived IS NULL AND s.id NOT GLOB 'ses_flow_*'
+         ORDER BY m.time_created DESC, m.seq DESC LIMIT ?`,
+      )
+      .all(since, limit)
+      .flatMap(({ session, at, data }) => {
+        const text = said(data).trim()
+        return text ? [{ session, at, text }] : []
+      })
+  } finally {
+    db.close()
+  }
+}
+
 /** The channel is part of the file name (opencode.db, opencode-<channel>.db): the one in use was written last. */
 function database(state: string) {
   if (!existsSync(state)) return

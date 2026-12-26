@@ -42,7 +42,7 @@ export default defineConfig({
         const flows = createFlows({ data: dataDir(), directory: process.env.DEV_WORKSPACE ?? process.cwd(), client })
         const duties = createDuties({ data: dataDir(), flows })
         flows.begin()
-        for (const [prefix, handler] of [[FLOWS, flows.handle], [DUTIES, duties.handle], [MEMORY, createMemory(dataDir())], [CONNECTORS, connectors], [PROJECTS, projects], [SEARCH, createSearch(dataDir())], [AUTO_STEPS, createAutoSteps(dataDir())], [STYLES, createStyles(dataDir())]] as const)
+        for (const [prefix, handler] of [[FLOWS, flows.handle], [DUTIES, duties.handle], [MEMORY, createMemory(dataDir(), () => flows)], [CONNECTORS, connectors], [PROJECTS, projects], [SEARCH, createSearch(dataDir())], [AUTO_STEPS, createAutoSteps(dataDir())], [STYLES, createStyles(dataDir())]] as const)
           server.middlewares.use(prefix, async (req, res) => {
             const chunks: Buffer[] = []
             for await (const chunk of req) chunks.push(chunk as Buffer)

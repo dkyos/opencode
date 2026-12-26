@@ -170,7 +170,7 @@ async function serve() {
   await State.restore(WORKSPACE)
   await State.claim().catch((err) => console.error(String(err)))
   const styles = createStyles(State.dataDir())
-  const memory = createMemory(State.dataDir())
+  const memory = createMemory(State.dataDir(), () => flows)
   startServer()
   const push = createPush({
     file: join(State.dataDir(), "agent-push.json"),
