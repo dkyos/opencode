@@ -111,7 +111,9 @@ if [[ "${MODE}" != access ]]; then
     there gcloud firestore databases describe --database="${name}" ||
       run gcloud firestore databases create --database="${name}" --location="${R}" --type=firestore-native --delete-protection --project="${P}" --format=none
   done
-  run gcloud firestore fields ttls update expires --collection-group=audit --enable-ttl --async --database=agent-hub --project="${P}" --format=none
+  for collection in audit signed-out; do
+    run gcloud firestore fields ttls update expires --collection-group="${collection}" --enable-ttl --async --database=agent-hub --project="${P}" --format=none
+  done
   for collection in approvals log logins locks; do
     run gcloud firestore fields ttls update expires --collection-group="${collection}" --enable-ttl --async --database=connect --project="${P}" --format=none
   done

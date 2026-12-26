@@ -1,13 +1,15 @@
 import { expect, setSystemTime, test } from "bun:test"
+import { randomBytes } from "node:crypto"
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose"
 import { googleSignIn } from "../src/signin"
+import { sealed, sqlite } from "../src/store"
 
 const APP = "https://app.example.com"
 
 async function setup(clientId = "app-client", url = APP) {
   const google = await generateKeyPair("RS256")
   const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(google.publicKey)), alg: "RS256" }] })
-  const login = googleSignIn({ clientId, url, secret: "s", days: 7, keys })
+  const login = googleSignIn({ clientId, url, secret: "s", days: 7, keys, store: sealed(sqlite(":memory:"), randomBytes(32)) })
   const go = login.wrap(async (req) => new Response(`hello ${await login.check(req)}`))
   const token = (claims: object, aud = clientId, iss = "https://accounts.google.com", signer = google.privateKey) =>
     new SignJWT({ email: "Me@x.com", email_verified: true, ...claims })
@@ -102,6 +104,44 @@ test("only the page itself signs out", async () => {
   const out = (site: string) => go(new Request(`${APP}/login/out`, { method: "POST", headers: { "sec-fetch-site": site } }))
   expect((await out("cross-site")).status).toBe(403)
   expect((await out("same-origin")).headers.getSetCookie()[0]).toContain("Max-Age=0")
+})
+
+test("signing out ends that sign-in, copies of its cookie and renewed ones included, and no other", async () => {
+  const { go, leave, back, token, open, kept } = await setup()
+  const signIn = async () => {
+    const { nonce, cookie } = await leave()
+    return kept(await back(await token({ nonce }), cookie))
+  }
+  const [laptop, phone] = [await signIn(), await signIn()]
+  const start = Date.now()
+  try {
+    setSystemTime(start + 2 * 24 * 60 * 60_000)
+    const renewed = kept(await open(laptop))
+    expect(renewed).not.toBe("")
+    expect((await open(laptop)).status).toBe(200)
+    await go(new Request(`${APP}/login/out`, { method: "POST", headers: { cookie: renewed, "sec-fetch-site": "same-origin" } }))
+    expect((await open(renewed)).status).toBe(401)
+    expect((await open(laptop)).status).toBe(401)
+    expect((await open(phone)).status).toBe(200)
+  } finally {
+    setSystemTime()
+  }
+})
+
+test("an answer from Google that is too long is not read to its end", async () => {
+  const { go, leave } = await setup()
+  const { cookie } = await leave()
+  let sent = 0
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      sent += 16 * 1024
+      if (sent > 8 * 1024 * 1024) return controller.close()
+      controller.enqueue(new Uint8Array(16 * 1024))
+    },
+  })
+  // Sent in pieces, it names no length.
+  expect((await go(new Request(`${APP}/login/callback`, { method: "POST", body, headers: { cookie } }))).status).toBe(413)
+  expect(sent).toBeLessThan(1024 * 1024)
 })
 
 test("who comes back now and then stays signed in, and who does not is asked again", async () => {

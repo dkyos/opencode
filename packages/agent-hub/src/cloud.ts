@@ -66,6 +66,7 @@ const signIn = (url: string, days: number, note?: string) =>
     secret: env("HUB_STORE_KEY"),
     days,
     note,
+    store,
     ...(fake ? { authorize: `${fake}/authorize`, keys: createRemoteJWKSet(new URL("/google-keys", fake)) } : {}),
   })
 
