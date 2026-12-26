@@ -81,5 +81,13 @@ function listen(port: number, handle: (req: Request) => Promise<Response>) {
   process.on("SIGTERM", () => void server.stop().then(() => process.exit(0)))
 }
 if (role !== "mcp") listen(port, sides.admin(user()))
-if (role !== "admin") listen(local ? port + 1 : port, sides.agent(agent()))
+const agentSide = sides.agent(agent())
+if (role !== "admin")
+  listen(local ? port + 1 : port, async (req) => {
+    // The hub deletes what is left of a person who is gone.
+    if (!hub || req.method !== "DELETE" || new URL(req.url).pathname !== "/people") return agentSide(req)
+    if (!hub.service(req)) return new Response("forbidden", { status: 403 })
+    await sides.forget(((await req.json()) as { email: string }).email)
+    return new Response(null, { status: 204 })
+  })
 console.log(local ? `admin ${admin}, mcp http://localhost:${port + 1}` : `${role} listening on :${port}`)

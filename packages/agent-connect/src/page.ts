@@ -24,7 +24,7 @@ export const time = (at: number) =>
   new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" })
 export const to = (location: string) => new Response(null, { status: 303, headers: { location } })
 
-export function pageOf(nav: Html, title: string, body: Html, status = 200) {
+export function pageOf(nav: Html, title: string, body: Html, status = 200, style = "") {
   const text = html`<!doctype html>
     <html lang="ko">
       <head>
@@ -32,7 +32,7 @@ export function pageOf(nav: Html, title: string, body: Html, status = 200) {
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <title>${title}</title>
         <style>
-          ${raw(css)}
+          ${raw(css + style)}
         </style>
       </head>
       <body>

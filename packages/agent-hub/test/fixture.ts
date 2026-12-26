@@ -4,14 +4,19 @@ import { randomBytes } from "node:crypto"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createAudit } from "../src/audit"
+import { createCare } from "../src/care"
 import type { Cells } from "../src/cells"
 import { createKeys, newKey } from "../src/keys"
 import { createMembers } from "../src/members"
 import { createObjects } from "../src/objects"
+import { createUsage } from "../src/usage"
 
 export async function hub() {
   const keys = await createKeys(await newKey())
-  const members = createMembers(sealed(sqlite(":memory:"), randomBytes(32)))
+  const store = sealed(sqlite(":memory:"), randomBytes(32))
+  const members = createMembers(store)
+  const [usage, audit] = [createUsage(store), createAudit(store)]
   const objects = createObjects(mkdtempSync(join(tmpdir(), "hub-")))
   const servers = new Map<string, ReturnType<typeof serve>>()
   const steps: string[] = []
@@ -33,13 +38,22 @@ export async function hub() {
       if (!servers.has(id)) servers.set(id, serve(id))
       return cells.ready(id)!
     },
-    async stop(id) {
+    async stop(id, then) {
       steps.push(`stop ${id}`)
       await servers.get(id)?.stop(true)
       servers.delete(id)
+      await then?.()
     },
+    clear: (id) => void steps.push(`clear ${id}`),
+    running: async () => [...servers.keys()].map((id) => ({ id, since: Date.now() })),
   }
+  const forget = async (email: string) => void steps.push(`forget ${email}`)
+  const care = createCare({ members, cells, objects, audit, usage, forget })
   return {
+    store,
+    usage,
+    audit,
+    care,
     keys,
     members,
     objects,

@@ -11,7 +11,7 @@ async function setup() {
   await parts.members.add("a@x.com, b@x.com")
   const front = createFront(parts)
   const admin = createAdmin({ ...parts, app: "http://app.test" })
-  const service = createService({ ...parts, serviceKey: "service" })
+  const service = createService({ ...parts, serviceKey: "service", relay: async () => new Response("relayed") })
   const cellOf = async (email: string) => (await parts.members.find(email))!.cell
   const get = (email: string, path = "/", headers: Record<string, string> = {}) =>
     front(new Request(`http://app.test${path}`, { headers: { "test-user": email, ...headers } }))
@@ -25,7 +25,9 @@ async function setup() {
     )
   const call = (key: string, path: string, init: RequestInit = {}) =>
     service(new Request(`http://hub.test${path}`, { ...init, headers: { authorization: `Bearer ${key}` } }))
-  return { ...parts, front, admin, service, cellOf, get, press, call }
+  const act = async (email: string, whom: string, name: string, form: Record<string, string> = {}, site?: string) =>
+    press(email, `/people/${await cellOf(whom)}/${name}`, form, site)
+  return { ...parts, front, admin, service, cellOf, get, press, act, call }
 }
 
 test("everybody reaches their own cell only, which learns who asks from the hub alone", async () => {
@@ -98,45 +100,45 @@ test("a token for the connections names the owner of the cell", async () => {
 })
 
 test("someone switched off is out at once, may save, and then has no key; and can come back", async () => {
-  const { press, get, cellOf, members, steps, call } = await setup()
+  const { act, get, cellOf, members, steps, call } = await setup()
   const cell = await cellOf("a@x.com")
   await get("a@x.com")
   const key = await members.key(cell)
   steps.length = 0
-  await press("boss@x.com", "/change", { email: "a@x.com", active: "no" })
+  await act("boss@x.com", "a@x.com", "stop")
   expect(steps[0]).toBe(`stop ${cell}`)
   expect((await get("a@x.com")).status).toBe(403)
   expect((await call(key, "/token", { method: "POST" })).status).toBe(403)
   expect(members.key(cell)).rejects.toThrow("closed")
-  await press("boss@x.com", "/change", { email: "a@x.com", active: "yes" })
+  await act("boss@x.com", "a@x.com", "resume")
   expect(((await (await get("a@x.com")).json()) as { cell: string }).cell).toBe(cell)
 })
 
 test("only admins manage members, from the page itself, and one always stays", async () => {
-  const { press, admin, members } = await setup()
-  expect((await press("a@x.com", "/change", { email: "a@x.com", role: "admin" })).status).toBe(403)
+  const { act, admin, members } = await setup()
+  expect((await act("a@x.com", "a@x.com", "role", { role: "admin" })).status).toBe(403)
   // A page made by the agent of an admin is at the app's address, which shares the site.
   for (const site of ["same-site", "cross-site", "none"])
-    expect((await press("boss@x.com", "/change", { email: "a@x.com", role: "admin" }, site)).status).toBe(403)
+    expect((await act("boss@x.com", "a@x.com", "role", { role: "admin" }, site)).status).toBe(403)
   expect((await members.find("a@x.com"))!.role).toBe("member")
-  expect(await (await press("boss@x.com", "/change", { email: "boss@x.com", role: "member" })).text()).toContain(
-    "한 명 이상",
-  )
-  await press("boss@x.com", "/change", { email: "a@x.com", role: "admin" })
+  expect(await (await act("boss@x.com", "boss@x.com", "role", { role: "member" })).text()).toContain("한 명 이상")
+  await act("boss@x.com", "a@x.com", "role", { role: "admin" })
   const both = await Promise.all([
-    press("a@x.com", "/change", { email: "boss@x.com", role: "member" }),
-    press("boss@x.com", "/change", { email: "a@x.com", role: "member" }),
+    act("a@x.com", "boss@x.com", "role", { role: "member" }),
+    act("boss@x.com", "a@x.com", "role", { role: "member" }),
   ])
   expect(both.map((res) => res.status).sort()).toEqual([303, 400])
-  const page = await (await admin(new Request("http://admin.test/", { headers: { "test-user": "boss@x.com" } }))).text()
+  const page = await (
+    await admin(new Request("http://admin.test/people", { headers: { "test-user": "boss@x.com" } }))
+  ).text()
   expect(page.includes("b@x.com")).toBe((await members.find("boss@x.com"))!.role === "admin")
 })
 
 test("adding people", async () => {
   const { members } = await setup()
-  expect(await members.add("C@x.com;a@x.com\nd@x.com")).toBe(2)
+  expect(await members.add("C@x.com;a@x.com\nd@x.com")).toEqual(["c@x.com", "d@x.com"])
   expect((await members.find("c@X.com"))!.cell).not.toBe((await members.find("d@x.com"))!.cell)
   expect(members.add("nobody <script>")).rejects.toThrow("이메일")
-  expect(await members.add(Array.from({ length: 500 }, (_, i) => `p${i}@x.com`).join(" "))).toBe(500)
+  expect(await members.add(Array.from({ length: 500 }, (_, i) => `p${i}@x.com`).join(" "))).toHaveLength(500)
   expect(await members.list()).toHaveLength(505)
 })

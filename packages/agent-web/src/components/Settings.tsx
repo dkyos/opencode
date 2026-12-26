@@ -105,6 +105,10 @@ export function Settings({ prefs, onChange, onClose, prices, onOpenChat, onChats
 /** Who is signed in, where the app is for many people. */
 function Account() {
   const [user, setUser] = useState<SiteConfig["user"]>()
+  const [usage, setUsage] = useState<{ day: number; month: number; limits: { day: number; month: number } }>()
+  useEffect(() => {
+    if (user) void fetch("/agent-api/usage").then((res) => (res.ok ? res.json() : undefined)).then(setUsage, () => {})
+  }, [user])
   useEffect(() => void siteConfig().then((site) => setUser(site.user), () => {}), [])
   if (!user) return null
   return (
@@ -114,10 +118,16 @@ function Account() {
         {user.email}
         {user.members ? (
           <a className="link" href={user.members} target="_blank" rel="noreferrer">
-            구성원 관리
+            관리자 화면
           </a>
         ) : null}
       </p>
+      {usage ? (
+        <p className="modal-note">
+          모델 사용: 오늘 {dollars(usage.day)} / {dollars(usage.limits.day)}, 이번 달 {dollars(usage.month)} / {dollars(usage.limits.month)}
+        </p>
+      ) : null}
     </>
   )
 }
+const dollars = (value: number) => `$${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}`

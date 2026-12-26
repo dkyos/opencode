@@ -10,7 +10,18 @@ import type { Store } from "@opencode/agent-connect/store"
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 
 export type Role = "admin" | "member"
-export type Member = { email: string; role: Role; active: boolean; cell: string; created: number; seen?: number }
+export type Member = {
+  email: string
+  role: Role
+  active: boolean
+  cell: string
+  created: number
+  seen?: number
+  /** Since when they may not use it any more. */
+  left?: number
+  /** Their own, in place of everybody's. */
+  limits?: { day?: number; month?: number }
+}
 type Cell = { owner: string; key?: string; closed: boolean }
 
 /** Shown to the user as it is. */
@@ -46,7 +57,7 @@ export function createMembers(store: Store) {
   return {
     find,
     list,
-    /** Adds the addresses in a text, however they are separated. Answers with how many were new. */
+    /** Adds the addresses in a text, however they are separated. Answers with the new ones. */
     add: (text: string, role: Role = "member") =>
       alone(async () => {
         const emails = [
@@ -64,9 +75,9 @@ export function createMembers(store: Store) {
         const fresh = emails.filter((email) => !known.has(email))
         if (known.size + fresh.length > MOST) throw new Refused(`구성원은 ${MOST}명까지 추가할 수 있어요.`)
         for (const email of fresh) await create(email, role)
-        return fresh.length
+        return fresh
       }),
-    change: (email: string, change: { role?: Role; active?: boolean }) =>
+    change: (email: string, change: Partial<Pick<Member, "role" | "active" | "left" | "limits">>) =>
       alone(async () => {
         const member = await find(email)
         if (!member) throw new Refused("없는 구성원이에요.")
@@ -74,10 +85,22 @@ export function createMembers(store: Store) {
         const admins = (await list()).filter(
           (item) => item.role === "admin" && item.active && item.email !== member.email,
         )
-        if (!admins.length && (next.role !== "admin" || !next.active))
-          throw new Refused("관리자는 한 명 이상 있어야 해요.")
+        const [was, stays] = [member, next].map((item) => item.role === "admin" && item.active)
+        if (was && !stays && !admins.length) throw new Refused("관리자는 한 명 이상 있어야 해요.")
         await save(next)
         return next
+      }),
+    byCell: async (cell: string) => {
+      const owner = (await store.get<Cell>("cells", cell))?.data.owner
+      return owner === undefined ? undefined : find(owner)
+    },
+    /** Takes someone who may not use it off the list. Should they come back, they start with a new cell. */
+    remove: (email: string) =>
+      alone(async () => {
+        const member = await find(email)
+        if (!member || member.active) throw new Refused("사용을 중지한 구성원만 제거할 수 있어요.")
+        await store.remove("cells", member.cell)
+        await store.remove("members", idOf(email))
       }),
     /** The people named in the settings are admins at every start, so that nobody is locked out for good. */
     recover: (emails: string[]) =>
@@ -85,7 +108,8 @@ export function createMembers(store: Store) {
         for (const email of emails) {
           const member = await find(email)
           if (!member) await create(email.toLowerCase(), "admin")
-          else if (member.role !== "admin" || !member.active) await save({ ...member, role: "admin", active: true })
+          else if (member.role !== "admin" || !member.active)
+            await save({ ...member, role: "admin", active: true, left: undefined })
           if (member)
             await store.put("cells", member.cell, {
               ...(await store.get<Cell>("cells", member.cell))!.data,

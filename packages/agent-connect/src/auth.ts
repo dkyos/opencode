@@ -6,6 +6,7 @@
  *
  * The agent's shell can use that account, so nothing on the mcp service decides anything.
  */
+import { timingSafeEqual } from "node:crypto"
 import { createRemoteJWKSet, decodeJwt, importJWK, jwtVerify, type JWK, type JWTVerifyGetKey } from "jose"
 
 export type Check = (req: Request) => Promise<string | undefined>
@@ -27,6 +28,12 @@ export function hubChecks(options: { url: string; publicKey: string; serviceKey:
     agent: (async (req) => read("connect", /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1])) satisfies Check,
     /** On this machine: the hub's own sign-in, which comes along as cookies do not care about ports. */
     link: (async (req) => read("login", /(?:^|; )hub_login=([^;]+)/.exec(req.headers.get("cookie") ?? "")?.[1])) satisfies Check,
+    /** The hub itself. */
+    service: (req: Request) => {
+      const given = Buffer.from(/^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1] ?? "")
+      const right = Buffer.from(options.serviceKey)
+      return given.length === right.length && timingSafeEqual(given, right)
+    },
     /** Lets in only those who may use the app now. */
     members:
       (check: Check): Check =>

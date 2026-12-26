@@ -5,6 +5,9 @@
  *                                   the bucket is the cell's id
  *   POST /token                     a token that tells the connection gateway whose agent calls
  *
+ *   POST /models/…                  its calls to the models (relay.ts)
+ *   GET /usage                      what its owner spent, and may
+ *
  * and the connection gateway, with the service key:
  *
  *   GET /members?email=             whether that person may sign in
@@ -13,12 +16,22 @@ import { timingSafeEqual } from "node:crypto"
 import type { Keys } from "./keys"
 import type { Members } from "./members"
 import type { Objects } from "./objects"
+import type { Relay } from "./relay"
+import { limitsOf, today, total, type Usage } from "./usage"
 
-const NAMES = new Set(["agent/state.tar.gz", "agent/owner.json", "agent/handover.json"])
+export const STATE = "agent/state.tar.gz"
+const NAMES = new Set([STATE, "agent/owner.json", "agent/handover.json"])
 export const MAX_STATE = 1024 ** 3
 const nothing = (status: number) => new Response("", { status })
 
-export function createService(options: { members: Members; objects: Objects; keys: Keys; serviceKey: string }) {
+export function createService(options: {
+  members: Members
+  objects: Objects
+  keys: Keys
+  serviceKey: string
+  relay: Relay
+  usage: Usage
+}) {
   const { members, objects, keys } = options
   const service = Buffer.from(options.serviceKey)
 
@@ -61,9 +74,16 @@ export function createService(options: { members: Members; objects: Objects; key
     }
     const cell = await members.holder(key)
     if (!cell) return nothing(403)
-    if (url.pathname === "/token" && req.method === "POST") {
+    if (!/^\/(upload\/)?storage\//.test(url.pathname)) {
       const member = await members.find(cell.owner)
       if (!member?.active) return nothing(403)
+      if (url.pathname.startsWith("/models/")) return options.relay(req, url.pathname, member)
+      if (url.pathname === "/usage") {
+        const spent = await options.usage.read(cell.id)
+        const limits = limitsOf(member, await options.usage.settings())
+        return Response.json({ day: spent?.days[today()]?.cost ?? 0, month: total(spent).cost, limits })
+      }
+      if (url.pathname !== "/token" || req.method !== "POST") return nothing(404)
       return new Response(await keys.sign("connect", { email: member.email, role: member.role }, 600))
     }
     return state(req, url, cell.id)

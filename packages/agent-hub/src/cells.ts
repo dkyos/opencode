@@ -4,7 +4,7 @@
  * This one runs them as processes on a Mac, each in a sandbox of the system's kernel, to develop and test the hub with. On
  * Cloud Run a cell is to be a service, whose container keeps it apart.
  */
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Members } from "./members"
 
@@ -12,11 +12,17 @@ export type Cells = {
   /** Where the cell answers, once it does. */
   ready(id: string): URL | undefined
   start(id: string): Promise<URL>
-  /** Has it save its state and waits until it is gone. */
-  stop(id: string): Promise<void>
+  /** Has it save its state and waits until it is gone. It does not start again before `then` is done. */
+  stop(id: string, then?: () => Promise<void> | void): Promise<void>
+  /** Deletes what a stopped cell left where it ran. */
+  clear(id: string): void
+  running(): Promise<Status[]>
 }
 
-type Running = { proc: Bun.Subprocess; ready: URL }
+/** `memory` in bytes, of all its programs. */
+export type Status = { id: string; since: number; memory?: number }
+
+type Running = { proc: Bun.Subprocess; ready: URL; since: number }
 
 function freePort() {
   const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") })
@@ -140,7 +146,7 @@ export function localCells(options: {
     const url = new URL(`http://127.0.0.1:${port}`)
     for (let i = 0; i < 240 && proc.exitCode === null; i++) {
       const res = await fetch(new URL("/healthz", url)).catch(() => undefined)
-      if (res?.ok) return { proc, ready: url }
+      if (res?.ok) return { proc, ready: url, since: Date.now() }
       await Bun.sleep(250)
     }
     proc.kill()
@@ -157,10 +163,14 @@ export function localCells(options: {
       const known = starting.get(id)
       if (known) return known
       const url = (async () => {
-        await stopping.get(id)
+        while (stopping.has(id)) await stopping.get(id)!.catch(() => {})
         const ready = running.get(id)?.ready
         if (ready) return ready
-        const entry = await launch(id)
+        // Bun crashes now and then while opencode starts.
+        const entry = await launch(id).catch((err: Error) => {
+          console.error(`${err.message}; trying once more`)
+          return launch(id)
+        })
         running.set(id, entry)
         void entry.proc.exited.then(() => running.get(id) === entry && running.delete(id))
         return entry.ready
@@ -168,25 +178,39 @@ export function localCells(options: {
       starting.set(id, url)
       return url
     },
-    stop(id) {
-      const known = stopping.get(id)
-      if (known) return known
+    stop(id, then) {
+      const [before, start] = [stopping.get(id), starting.get(id)]
       const done = (async () => {
-        await starting.get(id)?.catch(() => {})
+        await before?.catch(() => {})
+        // A start that waits for a stop would wait for this one.
+        if (!before) await start?.catch(() => {})
         const entry = running.get(id)
-        if (!entry) return
-        entry.proc.kill("SIGTERM")
-        const timer = setTimeout(() => entry.proc.kill("SIGKILL"), 12_000)
-        await entry.proc.exited
-        clearTimeout(timer)
-        running.delete(id)
-      })().finally(() => stopping.delete(id))
+        if (entry) {
+          entry.proc.kill("SIGTERM")
+          const timer = setTimeout(() => entry.proc.kill("SIGKILL"), 12_000)
+          await entry.proc.exited
+          clearTimeout(timer)
+          running.delete(id)
+        }
+        await then?.()
+      })().finally(() => stopping.get(id) === done && stopping.delete(id))
       stopping.set(id, done)
       return done
+    },
+    clear: (id) => rmSync(join(root, id), { recursive: true, force: true }),
+    async running() {
+      const list = await new Response(Bun.spawn(["ps", "-axo", "pid=,ppid=,rss="], { stderr: "ignore" }).stdout).text()
+      const procs = list
+        .trim()
+        .split("\n")
+        .map((line) => line.trim().split(/\s+/).map(Number))
+      const size = (pid: number): number =>
+        procs.reduce((all, [id, parent, rss]) => all + (id === pid ? rss! * 1024 : parent === pid ? size(id!) : 0), 0)
+      return [...running].map(([id, entry]) => ({ id, since: entry.since, memory: size(entry.proc.pid) }))
     },
   }
   return {
     ...cells,
-    close: async () => void (await Promise.all([...running.keys(), ...starting.keys()].map(cells.stop))),
+    close: async () => void (await Promise.all([...running.keys(), ...starting.keys()].map((id) => cells.stop(id)))),
   }
 }

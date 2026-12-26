@@ -30,5 +30,20 @@ export function createSides(options: { store: Store; local: boolean; origin: str
     known.set(owner, sides)
     return sides[name](req)
   }
-  return { admin: side("admin"), agent: side("agent") }
+  return {
+    admin: side("admin"),
+    agent: side("agent"),
+    /** Deletes everything of a person, their tokens too. */
+    async forget(owner: string) {
+      if (options.shared) throw new Error("the store is not divided by people")
+      const store = partOf(options.store, owner)
+      for (const collection of ["connections", "secrets", "catalogs", "logins", "approvals", "locks", "log"])
+        for (;;) {
+          const items = await store.list(collection)
+          await Promise.all(items.map((item) => store.remove(collection, item.id)))
+          if (items.length < 200) break
+        }
+      known.delete(owner)
+    },
+  }
 }

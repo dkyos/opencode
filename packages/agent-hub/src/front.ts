@@ -5,9 +5,11 @@
  * nothing else on it: who may use the app is managed at another one (admin.ts).
  */
 import { html, pageOf } from "@opencode/agent-connect/page"
+import type { Audit } from "./audit"
 import type { Cells } from "./cells"
 import type { Keys } from "./keys"
 import type { Members } from "./members"
+import { today } from "./usage"
 
 export type Check = (req: Request) => Promise<string | undefined>
 
@@ -25,7 +27,7 @@ const OURS = [
 const page = (title: string, text: string, status: number) =>
   pageOf(html`<a href="/">Agent</a>`, title, html`<p>${text}</p>`, status)
 
-export function createFront(options: { check: Check; members: Members; cells: Cells; keys: Keys }) {
+export function createFront(options: { check: Check; members: Members; cells: Cells; keys: Keys; audit: Audit }) {
   const { members, cells, keys } = options
 
   return async (req: Request): Promise<Response> => {
@@ -35,6 +37,7 @@ export function createFront(options: { check: Check; members: Members; cells: Ce
     if (!member)
       return page("아직 사용할 수 없어요", `${email} 계정은 초대되지 않았어요. 관리자에게 추가를 부탁해 주세요.`, 403)
     if (!member.active) return page("사용이 중지됐어요", "관리자에게 문의해 주세요.", 403)
+    void options.audit.once(`${member.cell} in ${today()}`, "sign-in", member.email)
     void members.saw(member).catch((err: Error) => console.error(`members: ${err.message}`))
 
     const starting = cells.ready(member.cell) ? undefined : cells.start(member.cell)

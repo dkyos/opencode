@@ -7,6 +7,8 @@
  *
  * With CONNECT_URL the connection gateway asks before a write, so opencode does not ask a second time.
  *
+ * With HUB_MODELS (packages/agent-hub) the models are reached through the hub alone, which knows the prices and limits.
+ *
  * `bun server/loop.ts [plugin]` prints it for ./run.sh server and cli. The CLI, which names its plugin, has no reply styles.
  */
 import { resolve } from "node:path"
@@ -36,22 +38,34 @@ export function loopConfig(plugin: string, env: Record<string, string | undefine
   const auto = autoModels(env)
   const agents = ["build", "general", "explore"]
   const connect = env.CONNECT_URL?.trim()
+  const hub = env.HUB_MODELS ? (JSON.parse(env.HUB_MODELS) as Record<string, Record<string, unknown>>) : undefined
+  const policies = [
+    // Without this an "always" would answer every later call.
+    ...(connect
+      ? []
+      : ASK.map((action) => ({ action: "experimental.tool.auto", resource: `${action}:*`, effect: "deny" }))),
+    ...(hub
+      ? [
+          { action: "provider.use", resource: "*", effect: "deny" },
+          ...Object.keys(hub).map((id) => ({ action: "provider.use", resource: id, effect: "allow" })),
+        ]
+      : []),
+  ]
+  const providers = { ...hub }
+  if (auto) {
+    const known = hub?.[auto.provider]
+    const models = { ...(known?.models as object | undefined), auto: { modelID: auto.models[0], name: "Auto" } }
+    providers[auto.provider] = { ...known, models }
+  }
   return {
     ...(connect
       ? { identities: { [IDENTITY]: { type: "command", name: "연결 게이트웨이", command: tokenCommand(connect) } } }
       : {
           permissions: ASK.map((action) => ({ action, resource: "*", effect: "ask" })),
-          // Without this an "always" would answer every later call.
-          policies: ASK.map((action) => ({
-            action: "experimental.tool.auto",
-            resource: `${action}:*`,
-            effect: "deny",
-          })),
         }),
     ...(steps ? { agents: Object.fromEntries(agents.map((id) => [id, { steps: Math.ceil(steps) }])) } : {}),
-    ...(auto
-      ? { providers: { [auto.provider]: { models: { auto: { modelID: auto.models[0], name: "Auto" } } } } }
-      : {}),
+    ...(policies.length ? { policies } : {}),
+    ...(Object.keys(providers).length ? { providers } : {}),
     plugins: [
       {
         package: resolve(plugin),
