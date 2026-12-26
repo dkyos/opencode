@@ -18,6 +18,10 @@ substitutions:
   # The addresses of the app and the admins' pages, when they have domains of their own
   _APP_URL: ""
   _ADMIN_URL: ""
+  # What the list of services offers: the id of the OAuth app for Google's, whose secret is connect--GOOGLE_SECRET, and
+  # the address of an OpenWiki
+  _GOOGLE_CLIENT: ""
+  _OPENWIKI_URL: ""
   _VERTEX_LOCATION: global
   _DEFAULT_MODEL: google-vertex/auto
   _AUTO_MODELS: google-vertex/gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-4-neon
@@ -84,6 +88,8 @@ steps:
         keys="HUB_SIGN_KEY=hub--SIGN_KEY:latest,HUB_STORE_KEY=hub--STORE_KEY:latest"
         connect="CONNECT_KEY=connect--MASTER_KEY:latest,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest,HUB_PUBLIC_KEY=hub--PUBLIC_KEY:latest"
         connects="GOOGLE_CLOUD_PROJECT=$PROJECT_ID|FIRESTORE_DATABASE=connect|APP_URL=$$app|ADMIN_URL=$$admin|HUB_URL=$$(at hub-service)"
+        connects="$$connects|OPENWIKI_URL=${_OPENWIKI_URL}|GOOGLE_CLIENT_ID=${_GOOGLE_CLIENT}"
+        [[ -z "${_GOOGLE_CLIENT}" ]] || connect="$$connect,GOOGLE_CLIENT_SECRET=connect--GOOGLE_SECRET:latest"
 
         put hub-service hub hub-service-run --max-instances=1 --concurrency=1000 --memory=1Gi --timeout=3600 \
           --set-secrets="$$keys,HUB_SERVICE_KEY=hub--SERVICE_KEY:latest" \

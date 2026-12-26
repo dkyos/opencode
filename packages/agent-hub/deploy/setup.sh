@@ -134,6 +134,12 @@ if [[ "${MODE}" != access ]]; then
     for key in SIGN_KEY STORE_KEY SERVICE_KEY; do secret "hub--${key}" "${name}"; done
   done
   for key in hub--PUBLIC_KEY hub--SERVICE_KEY connect--MASTER_KEY; do secret "${key}" connect-run; done
+  if [[ -n "${GOOGLE_CLIENT:-}" ]]; then
+    # Made in the console with the client, so it is put in by hand and never passes through here.
+    [[ "${MODE}" == plan ]] || there gcloud secrets versions describe latest --secret=connect--GOOGLE_SECRET ||
+      { echo "✗ put the secret of GOOGLE_CLIENT into connect--GOOGLE_SECRET first (deploy/config.env.example)" >&2; exit 1; }
+    secret connect--GOOGLE_SECRET connect-run
+  fi
 
   part "Rights"
   PERMISSIONS=run.services.create,run.services.get,run.services.list,run.services.update,run.services.delete,run.operations.get
@@ -162,7 +168,7 @@ if [[ "${MODE}" != access ]]; then
 
   part "Build and deploy"
   run gcloud builds submit --config="${ROOT}/packages/agent-hub/deploy/cloudbuild.yaml" \
-    --substitutions="^;^_REGION=${R};_ADMIN_EMAILS=${ADMINS};_APP_CLIENT=${C1};_ADMIN_CLIENT=${C2};_APP_URL=${APP_URL:-};_ADMIN_URL=${ADMIN_URL:-}" --project="${P}" "${ROOT}"
+    --substitutions="^;^_REGION=${R};_ADMIN_EMAILS=${ADMINS};_APP_CLIENT=${C1};_ADMIN_CLIENT=${C2};_APP_URL=${APP_URL:-};_ADMIN_URL=${ADMIN_URL:-};_GOOGLE_CLIENT=${GOOGLE_CLIENT:-};_OPENWIKI_URL=${OPENWIKI_URL:-}" --project="${P}" "${ROOT}"
 fi
 
 part "Scheduler"
