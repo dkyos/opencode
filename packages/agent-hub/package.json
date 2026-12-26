@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opencode/agent-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Front of agent-web for many people: signs them in, gives each an agent of their own and keeps its state",
+  "scripts": {
+    "test": "bun test --only-failures",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@opencode/agent-connect": "workspace:*",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

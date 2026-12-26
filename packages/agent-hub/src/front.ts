@@ -1,0 +1,83 @@
+/**
+ * What the browser reaches: it signs the person in and passes everything on to their own cell.
+ *
+ * What a cell answers can have been made by its agent. It is shown only to the person it belongs to, and this address has
+ * nothing else on it: who may use the app is managed at another one (admin.ts).
+ */
+import { html, pageOf } from "@opencode/agent-connect/page"
+import type { Cells } from "./cells"
+import type { Keys } from "./keys"
+import type { Members } from "./members"
+
+export type Check = (req: Request) => Promise<string | undefined>
+
+const HOP = ["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-authorization", "te", "trailer"]
+/** The hub's word on who asks; and the sign-in itself, which a cell could use elsewhere. */
+const OURS = [
+  "cookie",
+  "authorization",
+  "x-agent-user",
+  "x-goog-iap-jwt-assertion",
+  "x-goog-authenticated-user-email",
+  "x-goog-authenticated-user-id",
+]
+
+const page = (title: string, text: string, status: number) =>
+  pageOf(html`<a href="/">Agent</a>`, title, html`<p>${text}</p>`, status)
+
+export function createFront(options: { check: Check; members: Members; cells: Cells; keys: Keys }) {
+  const { members, cells, keys } = options
+
+  return async (req: Request): Promise<Response> => {
+    const email = await options.check(req)
+    if (!email) return page("로그인이 필요해요", "회사 계정으로 다시 로그인해 주세요.", 401)
+    const member = await members.find(email)
+    if (!member)
+      return page("아직 사용할 수 없어요", `${email} 계정은 초대되지 않았어요. 관리자에게 추가를 부탁해 주세요.`, 403)
+    if (!member.active) return page("사용이 중지됐어요", "관리자에게 문의해 주세요.", 403)
+    void members.saw(member).catch((err: Error) => console.error(`members: ${err.message}`))
+
+    const starting = cells.ready(member.cell) ? undefined : cells.start(member.cell)
+    if (starting) {
+      // Somebody looks at a page: say what is going on instead of leaving it blank.
+      const soon = Bun.sleep(300).then(() => undefined)
+      const waits = req.headers.get("sec-fetch-mode") === "navigate" ? soon : undefined
+      const url = await Promise.race([starting, ...(waits ? [waits] : [])]).catch((err: Error) => {
+        console.error(`front: ${err.message}`)
+        return null
+      })
+      if (url === null) return page("시작하지 못했어요", "잠시 뒤 다시 시도해 주세요.", 503)
+      if (!url) {
+        starting.catch((err: Error) => console.error(`front: ${err.message}`))
+        const res = page("에이전트를 깨우고 있어요", "몇 초면 돼요. 준비되면 저절로 넘어가요.", 200)
+        res.headers.set("refresh", "1")
+        return res
+      }
+    }
+    const cell = cells.ready(member.cell)
+    if (!cell) return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
+
+    const from = new URL(req.url)
+    const headers = new Headers(req.headers)
+    for (const name of [...HOP, ...OURS]) headers.delete(name)
+    headers.set("host", cell.host)
+    headers.set("x-agent-user", await keys.sign(`cell:${member.cell}`, { email: member.email, role: member.role }, 60))
+    const res = await fetch(new URL(from.pathname + from.search, cell), {
+      method: req.method,
+      headers,
+      body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
+      redirect: "manual",
+      signal: req.signal,
+      // @ts-expect-error Bun streams request bodies
+      duplex: "half",
+      decompress: false,
+    }).catch((err: Error) => {
+      if (!req.signal.aborted) console.error(`front: ${member.cell}: ${err.message}`)
+      return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
+    })
+    const out = new Headers(res.headers)
+    // A cookie for a parent domain would reach the other addresses of the company.
+    for (const name of [...HOP, "set-cookie"]) out.delete(name)
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out })
+  }
+}

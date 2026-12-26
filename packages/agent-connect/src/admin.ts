@@ -2,7 +2,7 @@
 import type { Approval, Approvals } from "./approvals"
 import type { Check } from "./auth"
 import { Refused, type Connection, type Connections } from "./connections"
-import { css } from "./style"
+import { html, pageOf, post, raw, time, to, visible, type Html } from "./page"
 import type { Log } from "./log"
 import { confirmed, gradeOf, isOrder, suggest, toolHash, type Grade, type Tool } from "./policy"
 
@@ -355,64 +355,8 @@ export function createAdminSide(options: {
   }
 }
 
-// ── pages ───────────────────────────────────────────────────────────────────
-
-type Html = { html: string }
-const raw = (text: string): Html => ({ html: text })
-const escape = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
-type Part = string | number | Html | Part[]
-const render = (part: Part): string =>
-  Array.isArray(part) ? part.map(render).join("") : typeof part === "object" ? part.html : escape(String(part))
-/** Everything put in is escaped, unless it is html itself. */
-const html = (strings: TemplateStringsArray, ...parts: Part[]): Html =>
-  raw(strings.reduce((all, text, i) => all + render(parts[i - 1]!) + text))
-
-/** Shows characters that would hide or turn around what is really sent. */
-export const visible = (text: string) =>
-  text.replace(
-    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]|[\u{e0000}-\u{e007f}]/gu,
-    (char) => `⟦U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟧`,
-  )
-
-const post = (action: string, label: string) =>
-  html`<form method="post" action="${action}"><button class="plain">${label}</button></form>`
 const host = (url: string) => new URL(url).host
-const time = (at: number) =>
-  new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" })
 const ago = (at: number) => `${Math.max(0, Math.round((Date.now() - at) / 60_000))}분 전`
-const to = (location: string) => new Response(null, { status: 303, headers: { location } })
+const page = (title: string, body: Html, status = 200) =>
+  pageOf(html`<a href="/">연결 게이트웨이</a><a href="/log">기록</a>`, title, body, status)
 const missing = () => page("없는 페이지예요", html`<a class="button" href="/">처음으로</a>`, 404)
-
-function page(title: string, body: Html, status = 200) {
-  const text = html`<!doctype html>
-    <html lang="ko">
-      <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>${title}</title>
-        <style>
-          ${raw(css)}
-        </style>
-      </head>
-      <body>
-        <nav><a href="/">연결 게이트웨이</a><a href="/log">기록</a></nav>
-        <main>
-          <h1>${title}</h1>
-          ${body}
-        </main>
-      </body>
-    </html>`
-  return new Response(text.html, {
-    status,
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-      "x-frame-options": "DENY",
-      "x-content-type-options": "nosniff",
-      "referrer-policy": "same-origin",
-      "cross-origin-opener-policy": "same-origin",
-    },
-  })
-}

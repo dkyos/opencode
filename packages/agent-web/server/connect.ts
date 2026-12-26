@@ -24,17 +24,22 @@ export type Gateway = { connectors: Connector[]; gateway: { admin: string; error
 
 const localhost = (url: string) => ["localhost", "127.0.0.1"].includes(new URL(url).hostname)
 
-/** Prints the token. opencode runs it again when the token gets old. */
-export const tokenCommand = (url: string) =>
-  localhost(url)
-    ? ["echo", "local"]
-    : [
-        "curl",
-        "-sf",
-        "-H",
-        "Metadata-Flavor: Google",
-        `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?format=full&audience=${encodeURIComponent(new URL(url).origin)}`,
-      ]
+/**
+ * Prints the token. opencode runs it again when the token gets old. A cell of the hub asks the hub, which tells the gateway
+ * whose agent calls.
+ */
+export const tokenCommand = (url: string) => {
+  if (process.env.CELL_ID)
+    return ["sh", "-c", 'curl -sf -X POST -H "authorization: Bearer $STATE_ACCESS_TOKEN" "$HUB_URL/token"']
+  if (localhost(url)) return ["echo", "local"]
+  return [
+    "curl",
+    "-sf",
+    "-H",
+    "Metadata-Flavor: Google",
+    `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?format=full&audience=${encodeURIComponent(new URL(url).origin)}`,
+  ]
+}
 
 async function token(url: string) {
   const proc = Bun.spawn(tokenCommand(url), { stdout: "pipe", stderr: "ignore" })

@@ -5,6 +5,10 @@
   "private": true,
   "type": "module",
   "description": "Connection gateway for agent-web: holds the tokens, grades the tools and asks the user before a write",
+  "exports": {
+    "./page": "./src/page.ts",
+    "./store": "./src/store.ts"
+  },
   "scripts": {
     "dev": "bun run src/main.ts",
     "test": "bun test --only-failures",

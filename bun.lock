@@ -41,6 +41,18 @@
         "typescript": "catalog:",
       },
     },
+    "packages/agent-hub": {
+      "name": "@opencode/agent-hub",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/agent-connect": "workspace:*",
+        "jose": "6.3.1",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/agent-web": {
       "name": "@opencode/agent-web",
       "version": "0.1.0",
@@ -1595,6 +1607,8 @@
     "@octokit/types": ["@octokit/types@14.1.0", "", { "dependencies": { "@octokit/openapi-types": "^25.1.0" } }, "sha512-1y6DgTy8Jomcpu33N+p5w58l6xyt55Ar2I91RPiIA0xCJBXyUAhXCcmZaDWSANiha7R9a6qJJ2CRomGPZ6f46g=="],
 
     "@opencode/agent-connect": ["@opencode/agent-connect@workspace:packages/agent-connect"],
+
+    "@opencode/agent-hub": ["@opencode/agent-hub@workspace:packages/agent-hub"],
 
     "@opencode/agent-web": ["@opencode/agent-web@workspace:packages/agent-web"],
 

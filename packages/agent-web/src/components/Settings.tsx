@@ -1,5 +1,6 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { FONTS, applySettings, type Settings as Prefs, type TextSize, type Theme } from "../settings"
+import { siteConfig, type SiteConfig } from "../store"
 import { ChatSettings } from "./Chats"
 import { ConnectorSettings } from "./Connectors"
 import { NotificationSettings } from "./Notifications"
@@ -54,6 +55,7 @@ export function Settings({ prefs, onChange, onClose, prices, onOpenChat, onChats
         </nav>
         {tab === "general" ? (
           <div className="settings-section">
+            <Account />
             <h3>답변 글꼴</h3>
             <div className="font-options" role="radiogroup" aria-label="답변 글꼴">
               {FONTS.map((font) => (
@@ -97,5 +99,25 @@ export function Settings({ prefs, onChange, onClose, prices, onOpenChat, onChats
         {tab === "connectors" ? <ConnectorSettings /> : null}
       </div>
     </div>
+  )
+}
+
+/** Who is signed in, where the app is for many people. */
+function Account() {
+  const [user, setUser] = useState<SiteConfig["user"]>()
+  useEffect(() => void siteConfig().then((site) => setUser(site.user), () => {}), [])
+  if (!user) return null
+  return (
+    <>
+      <h3>계정</h3>
+      <p className="account">
+        {user.email}
+        {user.members ? (
+          <a className="link" href={user.members} target="_blank" rel="noreferrer">
+            구성원 관리
+          </a>
+        ) : null}
+      </p>
+    </>
   )
 }

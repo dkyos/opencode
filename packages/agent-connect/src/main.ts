@@ -9,12 +9,8 @@
 import { randomBytes } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { createAdminSide } from "./admin"
-import { createApprovals } from "./approvals"
-import { agentCheck, userCheck } from "./auth"
-import { createConnections } from "./connections"
-import { createLog } from "./log"
-import { createAgentSide } from "./mcp"
+import { agentCheck, hubChecks, userCheck, type Check } from "./auth"
+import { createSides } from "./sides"
 import { firestore, metadataToken, sealed, sqlite } from "./store"
 
 const env = (name: string) => {
@@ -48,31 +44,23 @@ const store = local
       Buffer.from(env("CONNECT_KEY"), "base64"),
     )
 
-const parts = {
-  connections: createConnections({ store, local }),
-  approvals: createApprovals(store),
-  log: createLog(store),
-}
+/** With a hub in front, everybody has connections of their own. */
+const hub = process.env.HUB_URL
+  ? hubChecks({ url: env("HUB_URL"), publicKey: env("HUB_PUBLIC_KEY"), serviceKey: env("HUB_SERVICE_KEY") })
+  : undefined
 const admin = local ? `http://localhost:${port}` : new URL(env("ADMIN_URL")).origin
 
-const adminSide = () =>
-  createAdminSide({
-    ...parts,
-    origin: admin,
-    check: local ? async () => "local" : userCheck({ audience: env("IAP_AUDIENCE"), emails: emails("ADMIN_EMAILS") }),
-  })
-const agentSide = () =>
-  createAgentSide({
-    ...parts,
-    admin,
-    check: local
-      ? async () => "local"
-      : agentCheck({
-          audience: env("MCP_AUDIENCE"),
-          emails: emails("AGENT_EMAILS"),
-          platform: process.env.PLATFORM_AUTH === "1",
-        }),
-  })
+const emailCheck = (): Check => userCheck({ audience: env("IAP_AUDIENCE"), emails: hub ? undefined : emails("ADMIN_EMAILS") })
+const user = (): Check => {
+  if (hub) return hub.members(local ? hub.link : emailCheck())
+  return local ? async () => "local" : emailCheck()
+}
+const agent = (): Check => {
+  if (hub) return hub.members(hub.agent)
+  if (local) return async () => "local"
+  return agentCheck({ audience: env("MCP_AUDIENCE"), emails: emails("AGENT_EMAILS"), platform: process.env.PLATFORM_AUTH === "1" })
+}
+const sides = createSides({ store, local, origin: admin, shared: !hub })
 
 function listen(port: number, handle: (req: Request) => Promise<Response>) {
   const server = Bun.serve({
@@ -92,6 +80,6 @@ function listen(port: number, handle: (req: Request) => Promise<Response>) {
   })
   process.on("SIGTERM", () => void server.stop().then(() => process.exit(0)))
 }
-if (role !== "mcp") listen(port, adminSide())
-if (role !== "admin") listen(local ? port + 1 : port, agentSide())
+if (role !== "mcp") listen(port, sides.admin(user()))
+if (role !== "admin") listen(local ? port + 1 : port, sides.agent(agent()))
 console.log(local ? `admin ${admin}, mcp http://localhost:${port + 1}` : `${role} listening on :${port}`)

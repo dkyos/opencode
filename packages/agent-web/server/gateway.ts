@@ -6,6 +6,8 @@
  * - Re-verifies the IAP-signed JWT (x-goog-iap-jwt-assertion) and allows only ADMIN_EMAILS, so a
  *   misconfigured ingress or IAP policy cannot expose a shell-capable agent. AUTH_DISABLED=1 turns
  *   this off for local runs only.
+ * - With CELL_ID it is the agent of one person behind the hub (packages/agent-hub): it then lets in only what the hub
+ *   signed for this cell, and knows from it who asks.
  * - Runs opencode as its managed service (`--service`): only that mode resumes the turns a stop or crash cut off. The
  *   service keeps its random password in its own config, where the gateway reads it; it never reaches the browser.
  * - Serves the built web UI (STATIC_DIR) with an SPA fallback, and streams /api responses (SSE).
@@ -25,7 +27,7 @@ import { createSearch, SEARCH } from "./search"
 import { createPush, PUSH } from "./push"
 import { createStyles, styleFile, STYLES } from "./styles"
 import { OpenCode } from "@opencode/client"
-import { createRemoteJWKSet, jwtVerify } from "jose"
+import { createRemoteJWKSet, importJWK, jwtVerify, type JWK } from "jose"
 import { existsSync, mkdtempSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, normalize, resolve, sep } from "node:path"
@@ -42,7 +44,11 @@ const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? "")
   .map((email) => email.trim().toLowerCase())
   .filter(Boolean)
 
-if (!AUTH_DISABLED && (!IAP_AUDIENCE || ADMIN_EMAILS.length === 0)) {
+/** This cell of the hub, and the key the hub signs with. */
+const CELL_ID = process.env.CELL_ID ?? ""
+const HUB_KEY = CELL_ID ? await importJWK(JSON.parse(process.env.HUB_PUBLIC_KEY ?? "") as JWK, "EdDSA") : undefined
+
+if (!AUTH_DISABLED && !CELL_ID && (!IAP_AUDIENCE || ADMIN_EMAILS.length === 0)) {
   console.error("IAP_AUDIENCE and ADMIN_EMAILS are required unless AUTH_DISABLED=1")
   process.exit(1)
 }
@@ -247,10 +253,20 @@ const IAP_JWKS = createRemoteJWKSet(new URL("https://www.gstatic.com/iap/verify/
 const WAKE_EMAIL = process.env.WAKE_EMAIL?.trim().toLowerCase()
 const WAKE = "/agent-api/wake"
 
-async function allowed(req: Request, url: URL): Promise<boolean> {
-  if (AUTH_DISABLED) return true
+type User = { email: string; role?: string }
+
+async function allowed(req: Request, url: URL): Promise<User | undefined> {
+  if (HUB_KEY) {
+    const { payload } = await jwtVerify(req.headers.get("x-agent-user") ?? "", HUB_KEY, {
+      issuer: "agent-hub",
+      audience: `cell:${CELL_ID}`,
+      algorithms: ["EdDSA"],
+    }).catch(() => ({ payload: undefined }))
+    return payload && { email: String(payload.email), role: String(payload.role) }
+  }
+  if (AUTH_DISABLED) return { email: "" }
   const assertion = req.headers.get("x-goog-iap-jwt-assertion")
-  if (!assertion) return false
+  if (!assertion) return undefined
   try {
     const { payload } = await jwtVerify(assertion, IAP_JWKS, {
       issuer: "https://cloud.google.com/iap",
@@ -258,11 +274,11 @@ async function allowed(req: Request, url: URL): Promise<boolean> {
       algorithms: ["ES256"],
     })
     const email = typeof payload.email === "string" ? payload.email.toLowerCase() : ""
-    if (url.pathname === WAKE) return req.method === "POST" && Boolean(WAKE_EMAIL) && email === WAKE_EMAIL
-    return ADMIN_EMAILS.includes(email)
+    if (url.pathname === WAKE) return req.method === "POST" && WAKE_EMAIL && email === WAKE_EMAIL ? { email } : undefined
+    return ADMIN_EMAILS.includes(email) ? { email } : undefined
   } catch (err) {
     console.warn("IAP JWT verification failed:", (err as Error).message)
-    return false
+    return undefined
   }
 }
 
@@ -284,6 +300,7 @@ async function proxy(req: Request, url: URL): Promise<Response> {
   for (const name of HOP) headers.delete(name)
   headers.delete("cookie") // IAP session cookies stay at the edge
   headers.delete("x-goog-iap-jwt-assertion")
+  headers.delete("x-agent-user")
   headers.set("authorization", authorization)
   for (const [name, value] of Object.entries(DIRECTORY)) if (!headers.has(name)) headers.set(name, value)
   // Same-origin from opencode's point of view, so its cross-site guard does not apply.
@@ -334,12 +351,13 @@ function staticFile(pathname: string): Response {
 Bun.serve({
   port: PORT,
   // Without the IAP check nobody else on the network may reach an agent that runs commands.
-  hostname: AUTH_DISABLED ? "127.0.0.1" : "0.0.0.0",
+  hostname: AUTH_DISABLED ? "127.0.0.1" : (process.env.HOST ?? "0.0.0.0"),
   idleTimeout: 0, // SSE streams stay open; Cloud Run's request timeout is the bound
   async fetch(req) {
     const url = new URL(req.url)
     if (url.pathname === "/healthz") return new Response(ready || standby ? "ok" : "starting", { status: ready || standby ? 200 : 503 })
-    if (!(await allowed(req, url))) return new Response("Forbidden", { status: 403 })
+    const user = await allowed(req, url)
+    if (!user) return new Response("Forbidden", { status: 403 })
     if (standby && !stopping) await takeOver()
     const p = url.pathname
     if (p === WAKE) {
@@ -350,7 +368,7 @@ Bun.serve({
       return new Response("ok")
     }
     if (p === "/sandbox") return new Response(SANDBOX_PAGE, { headers: SANDBOX_HEADERS })
-    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, auto: AUTO, workspace: resolve(WORKSPACE), saving: State.saving() })
+    if (p === "/agent.json") return Response.json({ defaultModel: DEFAULT_MODEL || null, models: MODELS.length ? MODELS : null, auto: AUTO, workspace: resolve(WORKSPACE), saving: State.saving(), user: CELL_ID ? { email: user.email, ...(user.role === "admin" ? { members: process.env.HUB_ADMIN_URL } : {}) } : null })
     if (p.startsWith("/agent-api/") && (!ready || !services))
       return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
     if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {

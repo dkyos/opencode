@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose"
-import { visible } from "../src/admin"
+import { visible } from "../src/page"
 import { agentCheck, userCheck } from "../src/auth"
 import { reachable } from "../src/net"
 import { gateway, textOf, upstream } from "./fixture"

@@ -3200,6 +3200,14 @@ button:disabled {
 .task-list .chip.failed {
   color: var(--danger);
 }
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
 .look-note {
   margin: 0 0 16px;
   color: var(--text-muted);

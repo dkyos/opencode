@@ -6,14 +6,48 @@
  *
  * The agent's shell can use that account, so nothing on the mcp service decides anything.
  */
-import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose"
+import { createRemoteJWKSet, decodeJwt, importJWK, jwtVerify, type JWK, type JWTVerifyGetKey } from "jose"
 
 export type Check = (req: Request) => Promise<string | undefined>
 
 const IAP_KEYS = "https://www.gstatic.com/iap/verify/public_key-jwk"
 const GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs"
 
-export function userCheck(options: { audience: string; emails: string[]; keys?: JWTVerifyGetKey }): Check {
+/** With a hub (packages/agent-hub) many people use the gateway, each with connections of their own. */
+export function hubChecks(options: { url: string; publicKey: string; serviceKey: string }) {
+  const key = importJWK(JSON.parse(options.publicKey) as JWK, "EdDSA")
+  const known = new Map<string, { active: boolean; at: number }>()
+  const read = async (audience: string, token: string | undefined) => {
+    if (!token) return undefined
+    const result = await jwtVerify(token, await key, { issuer: "agent-hub", audience, algorithms: ["EdDSA"] }).catch(() => undefined)
+    return result && String(result.payload.email).toLowerCase()
+  }
+  return {
+    /** The person whose agent calls, by a token the hub made for its cell. */
+    agent: (async (req) => read("connect", /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1])) satisfies Check,
+    /** On this machine: the hub's own sign-in, which comes along as cookies do not care about ports. */
+    link: (async (req) => read("login", /(?:^|; )hub_login=([^;]+)/.exec(req.headers.get("cookie") ?? "")?.[1])) satisfies Check,
+    /** Lets in only those who may use the app now. */
+    members:
+      (check: Check): Check =>
+      async (req) => {
+        const email = await check(req)
+        if (!email) return undefined
+        const last = known.get(email)
+        if (last && Date.now() - last.at < 15_000) return last.active ? email : undefined
+        const res = await fetch(`${options.url}/members?email=${encodeURIComponent(email)}`, {
+          headers: { authorization: `Bearer ${options.serviceKey}` },
+          signal: AbortSignal.timeout(10_000),
+        })
+        if (!res.ok) throw new Error(`the hub answered ${res.status}`)
+        const { active } = (await res.json()) as { active: boolean }
+        known.set(email, { active, at: Date.now() })
+        return active ? email : undefined
+      },
+  }
+}
+
+export function userCheck(options: { audience: string; /** Left out: whoever IAP lets in. */ emails?: string[]; keys?: JWTVerifyGetKey }): Check {
   const keys = options.keys ?? createRemoteJWKSet(new URL(IAP_KEYS))
   return async (req) => {
     const assertion = req.headers.get("x-goog-iap-jwt-assertion")
@@ -24,6 +58,7 @@ export function userCheck(options: { audience: string; emails: string[]; keys?: 
       algorithms: ["ES256"],
     }).catch((err: Error) => void console.warn(`IAP token refused: ${err.message}`))
     const email = String(result?.payload.email ?? "").toLowerCase()
+    if (!options.emails) return email || undefined
     return options.emails.includes(email) ? email : undefined
   }
 }

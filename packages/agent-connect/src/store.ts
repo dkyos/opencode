@@ -8,7 +8,7 @@
  * `version` makes changes safe between the two services: `put` with one fails when the record changed meanwhile.
  */
 import { Database } from "bun:sqlite"
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto"
 
 export type Found<T> = { id: string; data: T; version: string }
 /** `version` null: only when there is none yet. Left out: whatever is there. */
@@ -64,6 +64,17 @@ export function sealed(backend: Backend, key: Buffer): Store {
         }
       })
     },
+  }
+}
+
+/** The part of a store that is one person's. In Firestore these are collections below a document, which keep their names. */
+export function partOf(store: Store, owner: string): Store {
+  const at = (collection: string) => `people/${createHash("sha256").update(owner).digest("hex")}/${collection}`
+  return {
+    get: (collection, id) => store.get(at(collection), id),
+    put: (collection, id, data, options) => store.put(at(collection), id, data, options),
+    remove: (collection, id) => store.remove(at(collection), id),
+    list: (collection, limit) => store.list(at(collection), limit),
   }
 }
 
@@ -167,15 +178,22 @@ export function firestore(options: {
       if (!res.ok && res.status !== 404) throw await failed(res)
     },
     async list(collection, limit) {
-      const res = await call(`/${collection}?pageSize=${limit}`)
-      if (!res.ok) throw await failed(res)
-      return (
-        ((await res.json()) as { documents?: Doc[] }).documents?.map((doc) => ({
-          id: decodeURIComponent(doc.name.slice(doc.name.lastIndexOf("/") + 1)),
-          sealed: doc.fields.sealed.stringValue,
-          version: doc.updateTime,
-        })) ?? []
-      )
+      const docs: Doc[] = []
+      let next: string | undefined
+      do {
+        // An answer has 300 at most, whatever is asked for.
+        const page = new URLSearchParams({ pageSize: String(Math.min(300, limit - docs.length)), ...(next ? { pageToken: next } : {}) })
+        const res = await call(`/${collection}?${page}`)
+        if (!res.ok) throw await failed(res)
+        const body = (await res.json()) as { documents?: Doc[]; nextPageToken?: string }
+        docs.push(...(body.documents ?? []))
+        next = body.nextPageToken
+      } while (next && docs.length < limit)
+      return docs.map((doc) => ({
+        id: decodeURIComponent(doc.name.slice(doc.name.lastIndexOf("/") + 1)),
+        sealed: doc.fields.sealed.stringValue,
+        version: doc.updateTime,
+      }))
     },
   }
 }
