@@ -11,11 +11,15 @@ import { resolve } from "node:path"
 
 export const AUTO_MODELS = "google-vertex/gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-4-neon"
 
+/** Tools of the "openwiki" connector that change or remove what is there: each call asks the user first. */
+const ASK = ["openwiki_update_page", "openwiki_trash_page"]
+
 export function loopConfig(plugin: string, env: Record<string, string | undefined> = process.env) {
   const steps = positive(env.AGENT_STEPS, 30)
   const auto = autoModels(env)
   const agents = ["build", "general", "explore"]
   return {
+    permissions: ASK.map((action) => ({ action, resource: "*", effect: "ask" })),
     ...(steps ? { agents: Object.fromEntries(agents.map((id) => [id, { steps: Math.ceil(steps) }])) } : {}),
     ...(auto ? { providers: { [auto.provider]: { models: { auto: { modelID: auto.models[0], name: "Auto" } } } } } : {}),
     plugins: [

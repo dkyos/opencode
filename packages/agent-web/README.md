@@ -147,6 +147,8 @@ Settings → 커넥터 adds remote MCP servers for every project (`server/connec
   browser comes back to `https://<host>/agent-api/connectors/callback`. A server without dynamic client registration needs
   a client ID (and secret) made for that address.
 - Or a fixed bearer token. It cannot be combined with OAuth.
+- OpenWiki: add `https://<openwiki-mcp host>/mcp` under the name `openwiki`. `MCP_REDIRECT_HOSTS` of both OpenWiki services has
+  to list this app's host. Under that name, changing or trashing a page asks first (`ASK` in `server/loop.ts`), in the CLI too.
 - Tokens are not shown again in the app, but they are not encrypted beyond what the disk and the bucket do, and the agent's
   shell can read them. Give connectors the narrowest access that works.
 - Removing a connector deletes its stored sign-in; revoke the access at the service too.
