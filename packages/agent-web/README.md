@@ -85,7 +85,7 @@ What agent-web adds to opencode's loop is in `plugin/`, configured by `server/lo
 | Limit | Default | Set with |
 |---|---|---|
 | Model steps per turn; the last one answers without tools | 30 | `AGENT_STEPS` (0: none) |
-| Dollars per request, subagents and goal rounds included. At 80% the model is told to wrap up, at 100% tools are refused | 1 | `AGENT_BUDGET_USD` (0: none) |
+| Dollars per request, subagents, goal rounds and their reviews included. At 80% the model is told to wrap up, at 100% tools are refused | 1 | `AGENT_BUDGET_USD` (0: none) |
 | The same call with the same result, with nothing new in between | 3 | `REPEATS` in `plugin/index.ts` |
 
 The budget counts catalog prices, so models without a price never reach it. It starts over when a restart resumes a reply.
@@ -93,6 +93,17 @@ The budget counts catalog prices, so models without a price never reach it. It s
 A message sent while the agent works is read at its next step; 끝난 뒤 keeps it for after the reply. 목표 turns a message
 into a goal (opencode's `/goal`): a reviewer checks each reply and the agent goes on until the goal is met, at most 50
 rounds. A restart pauses a goal.
+
+A goal can have two terms, which are lines at the end of its text (`plugin/terms.ts`), so they work in the CLI's `/goal` too:
+
+```
+Check command: bun test
+Budget: $3
+```
+
+- **Check command** (`plugin/goal.ts`): runs in the project folder before every review, for at most 5 minutes, and the reviewer
+  sees its result. While it fails the goal cannot be called met. It runs without asking for permission, since the user wrote it.
+- **Budget** replaces the usual dollars per request while the goal is active. Resuming a stopped goal starts it over.
 
 ## CLI
 

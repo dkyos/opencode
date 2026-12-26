@@ -68,7 +68,7 @@ export function useGoal(sessionID: string | undefined, directory: string | undef
 const REASONS: [RegExp, string][] = [
   [/^Paused by the user/, "직접 멈췄어요"],
   // Also when the budget ran out (plugin/index.ts).
-  [/^Stopped by the user/, "작업이 중지됐어요"],
+  [/^Stopped by the user/, "직접 멈췄거나 예산을 다 써서 멈췄어요"],
   [/^The server restarted/, "서버가 다시 시작돼 멈췄어요"],
   [/^Reached the limit of (\d+) rounds/, "$1번 이어서 했지만 끝나지 않았어요"],
   [/^Not making progress: /, "진전이 없어 멈췄어요: "],

@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { objectiveIn, readTerms } from "../../plugin/terms"
 import { ModelTrail } from "./ModelTrail"
 import type {
   SessionMessageAssistant,
@@ -37,7 +38,7 @@ export function MessageView({ message, actions }: { message: SessionMessageInfo;
   if (message.type === "user") return <UserMessage message={message} actions={actions} />
   if (message.type === "shell") return <Notice text={`$ ${(message as { command?: string }).command ?? "shell"}`} />
   if (message.type === "compaction") return <Notice text={COMPACTION[message.status]} />
-  if (isGoalStart(message)) return <Notice text={`목표: ${message.description.replace(/^Goal: /, "")}`} />
+  if (isGoalStart(message)) return <Notice text={`목표: ${readTerms(objectiveIn(message.text) ?? message.description).text}`} />
   return null
 }
 

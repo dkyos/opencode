@@ -1,17 +1,21 @@
 /**
  * What agent-web adds to the agent loop, loaded into opencode by server/loop.ts: Auto, which picks the model (auto/), the
- * user's connectors (connectors.ts), and two limits.
+ * user's connectors (connectors.ts), a goal's check command (goal.ts), and two limits.
  *
  * - Repeats: a call that keeps giving the same result while nothing new is tried is refused, so the model changes course.
- * - Budget: one request, subagents and goal rounds included, may spend `budget` dollars. The model is told to wrap up at
+ * - Budget: one request, subagents, goal rounds and their reviews included, may spend `budget` dollars, or what its goal
+ *   says (terms.ts). The model is told to wrap up at
  *   80%; past the limit its tools are refused, which leaves it to answer with what it has. Messages the user adds while
  *   it works count as the same request.
  *
  * The state is in memory: a turn resumed after a restart starts with a fresh allowance.
  */
 import type { Plugin } from "@opencode/plugin"
+import type { Goal } from "@opencode/schema/goal"
 import { setupAuto } from "./auto"
 import { setupConnectors } from "./connectors"
+import { setupGoal } from "./goal"
+import { readTerms } from "./terms"
 
 type Context = Parameters<Plugin.Plugin["setup"]>[0]
 
@@ -43,6 +47,11 @@ export function createBudget(limit: number) {
   let over = 0
   return {
     add: (cost: number) => void (spent += cost),
+    /** Sets another limit, for a goal that has its own. */
+    allow(next: number) {
+      if (next > limit) told = false
+      limit = next
+    },
     exceeded: () => limit > 0 && spent >= limit,
     /** Called before each model step. */
     step(): "wrap-up" | "stop" | undefined {
@@ -68,6 +77,7 @@ const plugin: Plugin.Plugin = {
   async setup(ctx: Context) {
     await setupAuto(ctx)
     const release = await setupConnectors(ctx)
+    const checks = await setupGoal(ctx)
     const limit = Number(ctx.options.budget ?? 0)
     const repeats = new Map<string, ReturnType<typeof createRepeats>>()
     const budgets = new Map<string, ReturnType<typeof createBudget>>()
@@ -77,6 +87,10 @@ const plugin: Plugin.Plugin = {
     /** Sessions with a message from the user that no new turn has started on yet. */
     const asked = new Set<string>()
     const roots = new Map<string, string>()
+    /** Budgets of the active goals that have their own. */
+    const goals = new Map<string, number>()
+    /** What each session has cost so far. Its growth is spending: steps, but also goal reviews and compactions. */
+    const totals = new Map<string, number>()
 
     const rootOf = async (sessionID: string): Promise<string> => {
       const known = roots.get(sessionID)
@@ -91,7 +105,10 @@ const plugin: Plugin.Plugin = {
       map.set(key, value)
       return value
     }
-    const budgetOf = async (sessionID: string) => of(budgets, await rootOf(sessionID), () => createBudget(limit))
+    const budgetOf = async (sessionID: string) => {
+      const root = await rootOf(sessionID)
+      return of(budgets, root, () => createBudget(goals.get(root) ?? limit))
+    }
     const forget = (sessionID: string) => {
       repeats.delete(sessionID)
       budgets.delete(sessionID)
@@ -127,6 +144,7 @@ const plugin: Plugin.Plugin = {
     })
 
     await ctx.session.hook("experimental.step", async (event) => {
+      if (!totals.has(event.sessionID)) totals.set(event.sessionID, (await ctx.session.get({ sessionID: event.sessionID })).cost)
       // A new request begins when the agent turns to it, not when it is sent: until then the running one goes on
       // spending its own budget. A turn nobody asked for, after a subagent, belongs to the request before it.
       if (event.first && asked.has(event.sessionID)) forget(event.sessionID)
@@ -146,26 +164,44 @@ const plugin: Plugin.Plugin = {
     const watch = async () => {
       for await (const event of ctx.event.subscribe({
         types: [
-          "session.step.ended",
-          "session.step.failed",
+          "session.usage.updated",
           "session.execution.succeeded",
           "session.execution.failed",
           "session.execution.interrupted",
           "session.deleted",
+          "rpc.opencode.goal.changed",
         ],
       })) {
-        const { sessionID } = event.data
+        if (event.type === "rpc.opencode.goal.changed") {
+          const { sessionID, goal } = event.data as { sessionID: string; goal: Goal.State | null }
+          const budget = goal?.status === "active" ? readTerms(goal.objective).budget : undefined
+          // A goal that ended keeps its limit until the request ends.
+          if (!budget) goals.delete(sessionID)
+          else {
+            goals.set(sessionID, budget)
+            budgets.get(sessionID)?.allow(budget)
+          }
+          continue
+        }
+        const { sessionID } = event.data as { sessionID: string }
         if (event.type === "session.deleted") {
           forget(sessionID)
           roots.delete(sessionID)
+          goals.delete(sessionID)
+          totals.delete(sessionID)
+          checks.forget(sessionID)
           continue
         }
-        if (event.type === "session.step.ended" || event.type === "session.step.failed") {
-          const { cost } = event.data
-          if (cost) await budgetOf(sessionID).then((budget) => budget.add(cost), () => {})
+        if (event.type === "session.usage.updated") {
+          const { cost } = event.data as { cost: number }
+          const before = totals.get(sessionID)
+          totals.set(sessionID, cost)
+          if (before !== undefined && cost > before)
+            await budgetOf(sessionID).then((budget) => budget.add(cost - before), () => {})
           continue
         }
         repeats.delete(sessionID)
+        checks.forget(sessionID)
         if (event.type !== "session.execution.succeeded" || !waiting.has(sessionID)) forget(sessionID)
       }
     }

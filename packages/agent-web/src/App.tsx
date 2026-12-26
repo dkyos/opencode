@@ -22,7 +22,8 @@ import { QuoteButton } from "./components/QuoteButton"
 import { ContextMeter } from "./components/ContextMeter"
 import { QuestionCard } from "./components/Question"
 import { Queue } from "./components/Queue"
-import { GoalBar } from "./components/GoalBar"
+import { writeTerms, type Terms } from "../plugin/terms"
+import { GoalBar, GoalTerms } from "./components/GoalBar"
 import { sendGoal, useGoal } from "./goal"
 import { Sidebar } from "./components/Sidebar"
 import { Composer, type Attachment, type Unsent } from "./components/Composer"
@@ -153,6 +154,7 @@ export function App() {
   )
   const goal = useGoal(sessionID, directory)
   const [goalMode, setGoalMode] = useState(false)
+  const [goalTerms, setGoalTerms] = useState<Omit<Terms, "text">>({})
   const activeModel = session?.model ?? model ?? fallback
 
   useEffect(() => {
@@ -231,6 +233,7 @@ export function App() {
     setAway(false)
     setQuote(undefined)
     setGoalMode(false)
+    setGoalTerms({})
     setAsideOpen(false)
     setError(undefined)
     setPanel((current) => (current?.key || (current?.artifact && !current.artifact.path) ? undefined : current))
@@ -313,10 +316,10 @@ export function App() {
     }
   }
 
-  async function createChat() {
+  async function createChat(title?: string) {
     // Asked for now, not taken from what is loaded so far: without it the chat would work in a folder nobody saves.
     const directory = pageProject?.directory ?? (await siteConfig()).workspace
-    const created = await client.session.create({ model: activeModel, location: directory ? { directory } : undefined })
+    const created = await client.session.create({ title, model: activeModel, location: directory ? { directory } : undefined })
     if (!searchDraft) await setSearch(created.id, false, created.permissions ?? [])
     return created.id
   }
@@ -327,9 +330,12 @@ export function App() {
     let id = sessionID
     try {
       if (files.length) throw new Error("목표에는 파일을 붙일 수 없어요. 파일은 먼저 메시지로 보내 주세요.")
-      id ??= await createChat()
-      await sendGoal(id, text)
+      // The server would name the chat after the terms too.
+      const own = goalTerms.check?.trim() || goalTerms.budget
+      id ??= await createChat(own ? text.replace(/\s+/g, " ").trim().slice(0, 60) : undefined)
+      await sendGoal(id, writeTerms({ ...goalTerms, text }))
       setGoalMode(false)
+      setGoalTerms({})
       if (id === sessionID) return
       go(id)
       void reloadSessions()
@@ -456,6 +462,8 @@ export function App() {
 
   const voice = canDictate() ? dictationModel(models, fallback) : undefined
   const composer = (
+    <>
+    {goalMode ? <GoalTerms terms={goalTerms} onChange={setGoalTerms} /> : null}
     <Composer
       busy={conversation.busy}
       models={models}
@@ -498,6 +506,7 @@ export function App() {
       }
       placeholder={goalMode ? "이룰 목표와 확인할 기준을 적어 주세요" : pageProject ? `${pageProject.name}에서 새 대화 시작` : "무엇이든 물어보세요"}
     />
+    </>
   )
 
   return (
