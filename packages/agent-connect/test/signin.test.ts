@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, setSystemTime, test } from "bun:test"
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose"
 import { googleSignIn } from "../src/signin"
 
@@ -102,4 +102,28 @@ test("only the page itself signs out", async () => {
   const out = (site: string) => go(new Request(`${APP}/login/out`, { method: "POST", headers: { "sec-fetch-site": site } }))
   expect((await out("cross-site")).status).toBe(403)
   expect((await out("same-origin")).headers.getSetCookie()[0]).toContain("Max-Age=0")
+})
+
+test("who comes back now and then stays signed in, and who does not is asked again", async () => {
+  const { leave, back, token, open, kept, go } = await setup()
+  const start = Date.now()
+  const after = (days: number) => setSystemTime(start + days * 24 * 60 * 60_000)
+  try {
+    const { nonce, cookie } = await leave()
+    const first = kept(await back(await token({ nonce }), cookie))
+    after(0.5)
+    expect((await open(first)).headers.getSetCookie()).toEqual([])
+    after(6)
+    expect((await go(new Request(`${APP}/api/x`, { headers: { cookie: first } }))).headers.getSetCookie()).toEqual([])
+    const visit = await open(first)
+    expect(await visit.clone().text()).toBe("hello me@x.com")
+    const second = kept(visit)
+    after(12)
+    expect((await open(first)).status).toBe(401)
+    expect((await open(second)).status).toBe(200)
+    after(14)
+    expect((await open(second)).status).toBe(401)
+  } finally {
+    setSystemTime()
+  }
 })

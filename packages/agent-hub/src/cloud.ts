@@ -83,7 +83,7 @@ const cells = () =>
   })
 
 if (role === "app") {
-  const login = signIn(env("APP_URL"), 14, "Google 계정으로 로그인해 주세요. 처음이면 관리자에게 사용 신청이 가요.")
+  const login = signIn(env("APP_URL"), 30, "Google 계정으로 로그인해 주세요. 처음이면 관리자에게 사용 신청이 가요.")
   listen(login.wrap(createFront({ check: login.check, members, cells: cells(), keys, audit })))
 }
 
@@ -98,7 +98,7 @@ if (role === "admin") {
     usage,
     forget,
   })
-  const login = signIn(env("ADMIN_URL"), 1, "관리자의 Google 계정으로 로그인해 주세요.")
+  const login = signIn(env("ADMIN_URL"), 7, "관리자의 Google 계정으로 로그인해 주세요.")
   const pages = createAdmin({ check: login.check, members, cells: made, usage, audit, care, app: env("APP_URL") })
   listen(login.wrap(pages))
 }

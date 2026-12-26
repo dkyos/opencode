@@ -24,6 +24,7 @@ export function googleSignIn(options: {
   url: string
   /** Something only this service and its likes know. The key of the cookies is made from it. */
   secret: string
+  /** For so long it lasts without a visit; each visit starts it anew. */
   days: number
   /** Below the button. */
   note?: string
@@ -53,11 +54,23 @@ export function googleSignIn(options: {
     return url.origin === origin && !url.pathname.startsWith("/login") ? url.pathname + url.search : "/"
   }
 
-  const check: Check = async (req) => {
+  async function read(req: Request) {
     const token = cookie(req, name)
     if (!token) return undefined
     const result = await jwtVerify(token, key, { issuer: origin, audience: "session", algorithms: ["HS256"] }).catch(() => undefined)
-    return result && String(result.payload.email)
+    return result && { email: String(result.payload.email), at: result.payload.iat ?? 0 }
+  }
+  const check: Check = async (req) => (await read(req))?.email
+
+  async function keep(res: Response, email: string) {
+    const session = await new SignJWT({ email })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuer(origin)
+      .setAudience("session")
+      .setIssuedAt()
+      .setExpirationTime(`${options.days * DAY}s`)
+      .sign(key)
+    return set(res, name, session, options.days * DAY, "Lax")
   }
 
   const page = (path: string, status: number, email?: string, error = "") =>
@@ -104,14 +117,7 @@ export function googleSignIn(options: {
     const email = String(result?.payload.email ?? "").toLowerCase()
     if (!email || result?.payload.email_verified !== true || result.payload.nonce !== nonce)
       return again("로그인을 확인하지 못했어요. 다시 시도해 주세요.")
-    const session = await new SignJWT({ email })
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuer(origin)
-      .setAudience("session")
-      .setIssuedAt()
-      .setExpirationTime(`${options.days * DAY}s`)
-      .sign(key)
-    return set(set(to(inside(path)), name, session, options.days * DAY, "Lax"), trip, "", 0, "None")
+    return set(await keep(to(inside(path)), email), trip, "", 0, "None")
   }
 
   return {
@@ -125,10 +131,15 @@ export function googleSignIn(options: {
         if (req.headers.get("sec-fetch-site") !== "same-origin") return new Response("cross-site request refused", { status: 403 })
         return set(to("/login"), name, "", 0, "Lax")
       }
-      const email = await check(req)
-      if (url.pathname === "/login") return page("/", 200, email)
-      if (email) return handle(req)
-      if (req.headers.get("sec-fetch-mode") === "navigate") return page(inside(url.pathname + url.search), 401)
+      const session = await read(req)
+      if (url.pathname === "/login") return page("/", 200, session?.email)
+      const visit = req.headers.get("sec-fetch-mode") === "navigate"
+      if (session) {
+        const res = await handle(req)
+        // Once a day is enough. What came from a cell has headers that cannot be changed.
+        return visit && Date.now() / 1000 - session.at > DAY ? keep(new Response(res.body, res), session.email) : res
+      }
+      if (visit) return page(inside(url.pathname + url.search), 401)
       return new Response("sign in first", { status: 401 })
     },
   }
