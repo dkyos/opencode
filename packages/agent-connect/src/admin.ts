@@ -156,6 +156,8 @@ export function createAdminSide(options: {
 
   function toolRow(connection: Connection, tool: Tool) {
     const sure = confirmed(connection, tool)
+    // All that is confirmed can be read here: the model is told all of it.
+    const description = visible(tool.description ?? "")
     const order = connection.broker && isOrder(tool)
     const now = gradeOf(connection, tool)
     const guess = suggest(tool)
@@ -166,10 +168,19 @@ export function createAdminSide(options: {
     )
     return html`<div class="tool">
       <div>
-        ${tool.title ? html`<b>${tool.title}</b> ` : ""}<code>${tool.name}</code>${sure
+        ${tool.title ? html`<b>${visible(tool.title)}</b> ` : ""}<code>${visible(tool.name)}</code>${sure
           ? ""
           : html` <mark>확정 필요</mark>`}
-        <p>${(tool.description ?? "").slice(0, 400)}</p>
+        ${description.length > 400
+          ? html`<details>
+              <summary>${description.slice(0, 200)}… (전체 ${description.length}자 보기)</summary>
+              <pre>${description}</pre>
+            </details>`
+          : html`<p>${description}</p>`}
+        <details>
+          <summary>받는 값과 서버가 붙인 표시</summary>
+          <pre>${visible(JSON.stringify({ inputSchema: tool.inputSchema, annotations: tool.annotations }, null, 2))}</pre>
+        </details>
       </div>
       <input type="hidden" name="tool" value="${tool.name}" /><input
         type="hidden"

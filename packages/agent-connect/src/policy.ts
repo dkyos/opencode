@@ -42,13 +42,16 @@ const words = (name: string) =>
     .filter(Boolean)
 const REMOVES = /^(delete|remove|trash|destroy|drop|purge|erase|wipe|삭제|제거)$/
 const ORDERS = /^(orders?|buy|sell|trades?|amend|cancel|reserve|submit|place|execute)$|주문|매수|매도|정정|취소/
+const CHANGES =
+  /^(add|append|approve|archive|assign|change|close|create|edit|grant|import|insert|invite|merge|modify|move|pay|post|publish|push|put|rename|replace|reply|revoke|run|send|set|share|transfer|update|upload|withdraw|write)$|이체|송금|출금|전송|등록|수정|변경/
 const LOOKS = /^(get|list|read|search|fetch|query|find|inquire|show|check)$|조회|검색/
 
-/** A first guess for the user to confirm. */
+/** A first guess for the user to confirm. A server that says "only reads" is not believed when the name says otherwise. */
 export function suggest(tool: Tool): Grade {
-  if (tool.annotations?.readOnlyHint === true) return "read"
-  if (tool.annotations?.destructiveHint === true || words(tool.name).some((word) => REMOVES.test(word))) return "block"
-  return "write"
+  const all = words(tool.name)
+  if (tool.annotations?.destructiveHint === true || all.some((word) => REMOVES.test(word))) return "block"
+  const changes = !LOOKS.test(all[0] ?? "") && all.some((word) => CHANGES.test(word) || ORDERS.test(word))
+  return tool.annotations?.readOnlyHint === true && !changes ? "read" : "write"
 }
 
 /** An order at a brokerage, which never goes through here. Looking orders up is no order. */
