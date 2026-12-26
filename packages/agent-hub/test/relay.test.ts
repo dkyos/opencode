@@ -172,6 +172,119 @@ test("an answer that is given up is paid for, a failed call is not", async () =>
   expect(await spent(a)).toMatchObject({ calls: 2, failed: 1, cost: once.cost })
 })
 
+test("long answers at once stay below the limit together, and get shorter as little is left", async () => {
+  const { a, call, usage, spent } = await setup()
+  await usage.change({ ...DEFAULTS, day: 5 })
+  const before = seen.length
+  // As opencode asks. Every answer is as long as it may be: 4 dollars a million.
+  const answer = () => {
+    const most = seen.at(-1)!.body.generationConfig.maxOutputTokens as number
+    return Response.json({ usageMetadata: { promptTokenCount: 10, candidatesTokenCount: most, totalTokenCount: most } })
+  }
+  for (let i = 0; i < 100; i++) next.push(answer)
+  const body = { contents: [], generationConfig: { maxOutputTokens: 1_000_000, candidateCount: 8 } }
+  const many = await Promise.all(Array.from({ length: 100 }, () => call(a, "/models/vertex/models/gem:generateContent", body)))
+  next.length = 0
+  const sent = seen.slice(before).map((item) => item.body.generationConfig)
+  expect(sent.length).toBeGreaterThan(10)
+  expect(sent.length).toBeLessThan(100)
+  expect(many.filter((res) => res.status === 402)).toHaveLength(100 - sent.length)
+  expect(Math.min(...sent.map((item) => item.maxOutputTokens))).toBeGreaterThanOrEqual(8_192)
+  expect(sent.every((item) => item.candidateCount === undefined)).toBe(true)
+  expect((await spent(a)).cost).toBeLessThanOrEqual(5.001)
+})
+
+test("with enough left an answer is as long as it was asked for, and has an end when nobody named one", async () => {
+  const { a, ask } = await setup()
+  for (const [body, limit] of [
+    [{ max_tokens: 65_536 }, { max_tokens: 65_536 }],
+    [{ max_completion_tokens: 10, max_tokens: 99_999, n: 5 }, { max_completion_tokens: 10 }],
+    [{}, { max_tokens: 32_768 }],
+  ] as const) {
+    next.push(() => chat(1, 1))
+    await (await ask(a, body)).text()
+    const { max_tokens, max_completion_tokens, n } = seen.at(-1)!.body
+    expect({ max_tokens, max_completion_tokens, n }).toEqual({ max_tokens: undefined, max_completion_tokens: undefined, n: undefined, ...limit })
+  }
+})
+
+test("a call given up before its answer began is paid for", async () => {
+  const { a, call, spent } = await setup()
+  const giveUp = async (path: string) => {
+    const [stop, reached, go] = [new AbortController(), Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    next.push(async () => {
+      reached.resolve()
+      await go.promise
+      return Response.json({ usageMetadata: { promptTokenCount: 1_000_000, candidatesTokenCount: 0, totalTokenCount: 1_000_000 } })
+    })
+    const answer = call(a, path, { contents: [{ parts: [{ text: "x".repeat(4_000_000) }] }] }, { signal: stop.signal })
+    await reached.promise
+    stop.abort()
+    if (path.endsWith(":generateContent")) go.resolve()
+    await answer
+    go.resolve()
+  }
+  // The prompt, by guess: a million tokens for 2 dollars.
+  await giveUp("/models/vertex/models/gem:streamGenerateContent")
+  const once = await spent(a)
+  expect(once).toMatchObject({ calls: 1, failed: 0 })
+  expect(once.cost).toBeCloseTo(2, 1)
+  // Not streamed it is counted to the end, whoever waits for it.
+  await giveUp("/models/vertex/models/gem:generateContent")
+  expect((await spent(a)).cost).toBeCloseTo(once.cost + 2, 5)
+})
+
+test("no file by its address, and no name in a spelling that is not looked at", async () => {
+  const { a, call, ask } = await setup()
+  const before = seen.length
+  const file = { mimeType: "video/mp4", fileUri: "gs://p-cells/other" }
+  const vertex = (body: object) => call(a, "/models/vertex/models/gem:generateContent", body)
+  for (const body of [
+    { contents: [{ parts: [{ fileData: file }] }] },
+    { contents: { parts: { fileData: file } } },
+    { contents: [{ parts: [{ file_data: file }] }] },
+    { contents: [{ parts: [{ functionResponse: { name: "x", response: {}, parts: [{ fileData: file }] } }] }] },
+    { systemInstruction: { parts: [{ fileData: file }] }, contents: [] },
+    { contents: [], service_tier: "priority" },
+    { contents: [], generation_config: { max_output_tokens: 1 } },
+    { contents: [], generationConfig: { candidate_count: 8 } },
+    { contents: [], tools: { googleSearch: {} } },
+  ])
+    expect((await vertex(body)).status).toBe(400)
+  const image = (url: string) => ask(a, { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url } }] }] })
+  expect((await image("gs://p-cells/other")).status).toBe(400)
+  expect(seen.length).toBe(before)
+
+  // The same words in what a tool was given or said are only words.
+  next.push(() => Response.json({}))
+  const args = { fileData: file, service_tier: "x" }
+  expect((await vertex({ contents: [{ parts: [{ functionCall: { name: "x", args } }, { text: "gs://a" }] }] })).status).toBe(200)
+  next.push(() => chat(1, 1))
+  expect((await image("data:image/png;base64,AAAA")).status).toBe(200)
+})
+
+test("one person's bodies cannot fill the memory", async () => {
+  const { a, b, ask } = await setup()
+  const go = Promise.withResolvers<void>()
+  const reached = Promise.withResolvers<void>()
+  next.push(async () => {
+    reached.resolve()
+    await go.promise
+    return chat(1, 1)
+  })
+  const image = (size: number) => ({ messages: [{ content: [{ image_url: { url: `data:,${"x".repeat(size)}` } }] }] })
+  const first = ask(a, image(30 * 1024 ** 2))
+  await reached.promise
+  const second = await ask(a, image(30 * 1024 ** 2))
+  expect([second.status, second.headers.get("retry-after")]).toEqual([429, "2"])
+  next.push(() => chat(1, 1))
+  expect((await ask(b)).status).toBe(200)
+  go.resolve()
+  expect((await first).status).toBe(200)
+  next.push(() => chat(1, 1))
+  expect((await ask(a, image(30 * 1024 ** 2))).status).toBe(200)
+})
+
 test("only priced models, known addresses and the agent's own tools go through", async () => {
   const { a, call, ask } = await setup()
   const before = seen.length

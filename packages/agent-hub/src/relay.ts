@@ -6,7 +6,9 @@
  *   POST /models/<provider>/chat/completions                       whatever talks like OpenAI
  *
  * Only what is known to be priced goes through: no other addresses, no tools the provider runs and bills by itself, no
- * faster and dearer tier.
+ * faster and dearer tier, and no files by address, which the provider would fetch with the hub's rights.
+ *
+ * An answer cannot get longer than what is held for it: its limit is lowered when little is left of the person's.
  */
 import type { Audit } from "./audit"
 import type { Member } from "./members"
@@ -18,8 +20,14 @@ export type Provider =
   | { kind: "openai"; url: string; token(): Promise<string> }
 
 const MOST = 50 * 1024 ** 2
-/** Held for an answer whose length nobody named. */
-const ANSWER = 8_192
+/** Bodies in memory at once, of all together. One person's may fill `MOST` of it. */
+const ROOM = 3 * MOST
+/** The limit of an answer whose length nobody named. */
+const ANSWER = 32_768
+/** An answer is not cut shorter than this to fit in what is left; the call is refused instead. */
+const SHORT = 8_192
+/** Tokens a second a model writes at most, to guess what one cost that was given up before it said anything. */
+const SPEED = 200
 
 const refuse = (status: number, message: string) =>
   Response.json({ error: { code: status, message, status: "REFUSED" } }, { status })
@@ -39,14 +47,33 @@ export function createRelay(options: {
   usage: Usage
   audit: Audit
 }): Relay {
+  const open = new Map<string, number>()
+
   return async (req, path, member) => {
+    const length = Number(req.headers.get("content-length") ?? NaN)
+    if (!(length <= MOST)) return refuse(413, "한 번에 보내는 내용이 너무 커요.")
+    const mine = open.get(member.cell) ?? 0
+    const all = [...open.values()].reduce((a, b) => a + b, 0)
+    if (mine + length > MOST || all + length > ROOM) {
+      const res = refuse(429, "한꺼번에 보내는 내용이 너무 많아요. 잠시 뒤 다시 시도해 주세요.")
+      res.headers.set("retry-after", "2")
+      return res
+    }
+    open.set(member.cell, mine + length)
+    // Until the answer begins; by then the body is sent.
+    return forward(req, path, member).finally(() => {
+      const left = (open.get(member.cell) ?? 0) - length
+      if (left > 0) open.set(member.cell, left)
+      else open.delete(member.cell)
+    })
+  }
+
+  async function forward(req: Request, path: string, member: Member): Promise<Response> {
     const [, id = "", rest = ""] = /^\/models\/([\w.-]+)\/(.+)$/.exec(path) ?? []
     const provider = Object.hasOwn(options.providers, id) ? options.providers[id] : undefined
     if (!provider || req.method !== "POST") return refuse(404, "이 모델 서비스는 쓸 수 없어요.")
-    const length = Number(req.headers.get("content-length") ?? NaN)
-    if (!(length <= MOST)) return refuse(413, "한 번에 보내는 내용이 너무 커요.")
     const body = (await req.json().catch(() => undefined)) as Record<string, any> | undefined
-    if (!body || typeof body !== "object") return refuse(400, "the body is not JSON")
+    if (!body || typeof body !== "object" || Array.isArray(body)) return refuse(400, "the body is not JSON")
 
     const gemini = /^models\/([\w.-]+):(streamGenerateContent|generateContent)$/.exec(rest)
     const model =
@@ -56,17 +83,27 @@ export function createRelay(options: {
     const price =
       options.models.length && !options.models.includes(name) ? undefined : await options.prices.of(id, model)
     if (!price) return refuse(403, `${model} 모델은 이 회사에서 쓸 수 없어요. 다른 모델을 골라 주세요.`)
-    const foreign = ((body.tools as unknown[] | undefined) ?? []).some((tool) =>
+    // Vertex takes every name in snake_case as well, which would get past what is looked at here.
+    if (provider.kind === "vertex" && [body, body.generationConfig, ...partsOf(body)].some(snake))
+      return refuse(400, "names in snake_case are not accepted")
+    const tools: unknown[] = Array.isArray(body.tools) ? body.tools : body.tools ? [body.tools] : []
+    const foreign = tools.some((tool) =>
       provider.kind === "vertex"
-        ? Object.keys(tool as object).some((key) => key !== "functionDeclarations")
-        : (tool as { type?: string }).type !== "function",
+        ? Object.keys(Object(tool)).some((key) => key !== "functionDeclarations")
+        : Object(tool).type !== "function",
     )
     if (foreign) return refuse(400, "모델 서비스가 직접 실행하는 도구는 쓸 수 없어요.")
+    if (partsOf(body).some(remote)) return refuse(400, "파일은 주소 말고 내용으로 보내 주세요.")
+    // Each answer beside the first is paid for, too.
     if (provider.kind === "openai") {
       delete body.service_tier
       delete body.web_search_options
+      delete body.n
       if (body.stream) body.stream_options = { ...body.stream_options, include_usage: true }
-    } else delete body.serviceTier
+    } else {
+      delete body.serviceTier
+      delete body.generationConfig?.candidateCount
+    }
 
     const guess = { input: guessTokens(body), cached: 0, output: 0 }
     const asked = Number(
@@ -74,8 +111,9 @@ export function createRelay(options: {
         ? body.generationConfig?.maxOutputTokens
         : (body.max_completion_tokens ?? body.max_tokens),
     )
-    const most = Math.min(ANSWER, asked > 0 ? asked : ANSWER)
-    const hold = await options.usage.hold(member, costOf(price, { ...guess, output: most }))
+    const wanted = asked >= 1 ? Math.floor(asked) : ANSWER
+    const costs = (output: number) => costOf(price, { ...guess, output })
+    const hold = await options.usage.hold(member, costs(Math.min(SHORT, wanted)), costs(wanted))
     if (typeof hold === "string") {
       await options.usage.add(member, { refused: 1 })
       await options.audit.once(
@@ -89,11 +127,24 @@ export function createRelay(options: {
       return refuse(402, LIMITS[hold])
     }
 
+    const fits = Math.floor((hold.usd - costs(0)) / (costs(1) - costs(0)))
+    const most = hold.usd >= costs(wanted) ? wanted : Math.min(wanted, Math.max(SHORT, fits))
+    if (provider.kind === "vertex") body.generationConfig = { ...body.generationConfig, maxOutputTokens: most }
+    else {
+      const name = body.max_completion_tokens === undefined ? "max_tokens" : "max_completion_tokens"
+      delete body.max_tokens
+      body[name] = most
+    }
+    const streamed = provider.kind === "vertex" ? gemini?.[2] === "streamGenerateContent" : Boolean(body.stream)
+
     const url =
       provider.kind === "openai"
         ? `${provider.url}/chat/completions`
-        : `${provider.url ?? `https://${hostOf(provider.location)}`}/v1beta1/projects/${provider.project}/locations/${provider.location}/publishers/google/${rest}${gemini?.[2] === "streamGenerateContent" ? "?alt=sse" : ""}`
+        : `${provider.url ?? `https://${hostOf(provider.location)}`}/v1beta1/projects/${provider.project}/locations/${provider.location}/publishers/google/${rest}${streamed ? "?alt=sse" : ""}`
     const failed = () => hold.done({ calls: 1, failed: 1 }, name)
+    const paid = (tokens: Tokens) =>
+      hold.done({ calls: 1, cost: costOf(price, tokens), input: tokens.input, output: tokens.output }, name)
+    const started = Date.now()
     const res = await provider
       .token()
       .then((token) =>
@@ -101,13 +152,17 @@ export function createRelay(options: {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
           body: JSON.stringify(body),
-          signal: req.signal,
+          // What is not streamed is paid for as a whole, whoever still waits for it: it is read to the end to be counted.
+          signal: streamed ? req.signal : undefined,
           redirect: "error",
         }),
       )
       .catch((err: Error) => err)
     if (res instanceof Error) {
-      await failed()
+      // Given up while the model was already at work.
+      if (streamed && req.signal.aborted)
+        await paid({ ...guess, output: Math.min(most, Math.ceil(((Date.now() - started) / 1000) * SPEED)) })
+      else await failed()
       if (!req.signal.aborted) console.error(`relay: ${name}: ${res.message}`)
       return refuse(502, "모델 서비스에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.")
     }
@@ -124,12 +179,16 @@ export function createRelay(options: {
 
     const meter = createMeter(provider.kind)
     // Whether it ends, breaks or is given up, what came until then is counted, and by guess when nothing was reported.
-    const settle = async () => {
-      const tokens = meter.tokens() ?? { ...guess, output: Math.ceil(meter.bytes() / 4) }
-      await hold.done({ calls: 1, cost: costOf(price, tokens), input: tokens.input, output: tokens.output }, name)
-    }
+    const settle = () => paid(meter.tokens() ?? { ...guess, output: Math.ceil(meter.bytes() / 4) })
     let settling: Promise<void> | undefined
     const finish = () => (settling ??= settle().catch((err: Error) => console.error(`relay: ${name}: ${err.message}`)))
+    if (!streamed) {
+      const answer = await res.bytes().catch((err: Error) => err)
+      if (!(answer instanceof Error)) meter.read(answer)
+      await finish()
+      if (answer instanceof Error) return refuse(502, "모델 서비스의 답이 중간에 끊겼어요. 다시 시도해 주세요.")
+      return new Response(answer, { status: res.status, headers })
+    }
     const reader = res.body.getReader()
     return new Response(
       new ReadableStream<Uint8Array>({
@@ -156,15 +215,32 @@ export function createRelay(options: {
   }
 }
 
-/** About four bytes a token, also in Korean, where a letter takes three. A file is no text: its size says little. */
-function guessTokens(body: unknown) {
-  let files = 0
-  const text = JSON.stringify(body, (key, value) => {
-    if (typeof value !== "string" || !(key === "data" || value.startsWith("data:"))) return value
-    files++
-    return ""
+const list = (value: unknown): any[] => (Array.isArray(value) ? value : value ? [value] : [])
+const snake = (value: unknown) => Object.keys(Object(value)).some((key) => key.includes("_"))
+
+/** The pieces of all messages, those a tool answered with included. */
+function partsOf(body: Record<string, any>): any[] {
+  const parts = [...list(body.contents), ...list(body.systemInstruction)].flatMap((item) => list(item?.parts))
+  return [
+    ...parts,
+    ...parts.flatMap((part) => list(part?.functionResponse?.parts)),
+    ...list(body.messages).flatMap((item) => (typeof item?.content === "string" ? [] : list(item?.content))),
+  ]
+}
+
+/** Names a file by its address in Vertex's words, or one in a bucket in OpenAI's. */
+const remote = (part: any) =>
+  part?.fileData !== undefined ||
+  Object.values(Object(part)).some((value: any) => /^\s*gs:/i.test(String(value?.url ?? value?.file_data ?? "")))
+
+/** About four bytes a token, also in Korean, where a letter takes three. A file costs less for its size. */
+function guessTokens(body: Record<string, any>) {
+  const files = partsOf(body).flatMap((part) => {
+    const data = part?.inlineData?.data ?? part?.image_url?.url ?? part?.file?.file_data ?? part?.input_audio?.data
+    return typeof data === "string" && !/^https?:/i.test(data) ? [data.length] : []
   })
-  return Math.ceil(Buffer.byteLength(text) / 4) + files * 2_000
+  const bytes = Buffer.byteLength(JSON.stringify(body)) - files.reduce((a, b) => a + b, 0)
+  return Math.ceil(bytes / 4) + files.reduce((all, size) => all + Math.max(2_000, Math.ceil(size / 500)), 0)
 }
 
 function hostOf(location: string) {

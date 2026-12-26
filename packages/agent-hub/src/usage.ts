@@ -97,16 +97,25 @@ export function createUsage(store: Store) {
       await store.put("settings", "limits", value)
       settled = undefined
     },
-    /** Sets aside what a call may cost. Answers with the limit that is in the way, if there is one. */
-    async hold(member: Member, usd: number): Promise<Hold | keyof Limits | "company"> {
+    /**
+     * Sets aside what a call may cost: `most`, or less when little is left, but never less than `least`. Answers with the
+     * limit that is in the way, if there is one.
+     */
+    async hold(member: Member, least: number, most = least): Promise<Hold | keyof Limits | "company"> {
       const [month, all, set] = [await read(member.cell), await spentByAll(), await settings()]
       const limits = limitsOf(member, set)
       // From here to the hold nothing is awaited: calls that come together see each other's.
-      const mine = heldBy(member.cell) + usd
-      if ((month?.days[today()]?.cost ?? 0) + mine > limits.day) return "day"
-      if (total(month).cost + mine > limits.month) return "month"
-      if (all + heldBy() + usd > set.company) return "company"
-      held.set(member.cell, mine)
+      const mine = heldBy(member.cell)
+      const room = {
+        day: limits.day - (month?.days[today()]?.cost ?? 0) - mine,
+        month: limits.month - total(month).cost - mine,
+        company: set.company - all - heldBy(),
+      }
+      const full = (["day", "month", "company"] as const).find((key) => least > room[key])
+      if (full) return full
+      // A quarter of what is left at most, so that one long answer does not keep out the calls beside it.
+      const usd = Math.max(least, Math.min(most, Math.min(...Object.values(room)) / 4))
+      held.set(member.cell, mine + usd)
       return {
         usd,
         async done(count, model) {
