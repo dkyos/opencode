@@ -2960,3 +2960,72 @@ button:disabled {
   color: inherit;
   text-underline-offset: 3px;
 }
+.flow-wait textarea,
+.duty-tell textarea {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.flow-wait footer {
+  flex-wrap: wrap;
+}
+
+/* Agents with a duty (담당) */
+.duty {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.duty > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.duty > header h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.duty > header small {
+  color: var(--text-muted);
+}
+.duty-goal {
+  margin: 8px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.duty-report {
+  margin: 8px 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.duty details {
+  margin-top: 12px;
+}
+.duty summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.duty-tell {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.duty-tell .btn {
+  flex: none;
+}
+.duty .spacer {
+  flex: 1;
+}

@@ -26,6 +26,7 @@ import { writeTerms, type Terms } from "../plugin/terms"
 import { GoalBar, GoalTerms } from "./components/GoalBar"
 import { sendGoal, useGoal } from "./goal"
 import { StylePage } from "./components/Styles"
+import { DutyPage } from "./components/Duties"
 import { FlowPage } from "./components/Flows"
 import { MemoryPage } from "./components/Memory"
 import { Sidebar } from "./components/Sidebar"
@@ -33,8 +34,8 @@ import { Composer, type Attachment, type Unsent } from "./components/Composer"
 import { isGoalStart, MessageView, Thinking, TurnView, type MessageActions } from "./components/Message"
 import { PermissionPrompt } from "./components/Permission"
 
-/** #/s/<session>, #/projects, #/p/<project>, #/styles, #/flows, #/memory, or the new-chat screen. */
-type Route = { session?: string; projects?: boolean; project?: string; styles?: boolean; flows?: boolean; memory?: boolean }
+/** #/s/<session>, #/projects, #/p/<project>, #/styles, #/duties, #/flows, #/memory, or the new-chat screen. */
+type Route = { session?: string; projects?: boolean; project?: string; styles?: boolean; duties?: boolean; flows?: boolean; memory?: boolean }
 
 function readRoute(): Route {
   const hash = window.location.hash
@@ -44,6 +45,7 @@ function readRoute(): Route {
   if (project) return { project: decodeURIComponent(project[1]) }
   if (hash.startsWith("#/projects")) return { projects: true }
   if (hash.startsWith("#/styles")) return { styles: true }
+  if (hash.startsWith("#/duties")) return { duties: true }
   if (hash.startsWith("#/flows")) return { flows: true }
   if (hash.startsWith("#/memory")) return { memory: true }
   return {}
@@ -553,6 +555,19 @@ export function App() {
             <span>프로젝트</span>
           </button>
           <button
+            className={`new-chat secondary${route.duties ? " active" : ""}`}
+            onClick={() => {
+              window.location.hash = "#/duties"
+              if (mobile) setSidebar(false)
+            }}
+            title="담당 에이전트"
+          >
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden>
+              <path d="M10 9.5a3 3 0 100-6 3 3 0 000 6zM4 16.5c.5-3 2.8-4.5 6-4.5s5.5 1.5 6 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>담당 에이전트</span>
+          </button>
+          <button
             className={`new-chat secondary${route.flows ? " active" : ""}`}
             onClick={() => {
               window.location.hash = "#/flows"
@@ -657,6 +672,8 @@ export function App() {
                   ? "프로젝트"
                   : route.styles
                     ? "답변 스타일"
+                  : route.duties
+                    ? "담당 에이전트"
                   : route.flows
                     ? "업무"
                   : route.memory
@@ -718,6 +735,8 @@ export function App() {
         ) : null}
         {route.styles ? (
           <StylePage />
+        ) : route.duties ? (
+          <DutyPage />
         ) : route.flows ? (
           <FlowPage />
         ) : route.memory ? (

@@ -9,12 +9,14 @@
  *   GET    /agent-api/flows                 flows, runs, today's cost
  *   POST   /agent-api/flows                 a flow                       PATCH, DELETE /agent-api/flows/:id
  *   POST   /agent-api/flows/:id/run
- *   POST   /agent-api/flows/runs/:id        { action: "approve" | "stop" }
+ *   POST   /agent-api/flows/runs/:id        { action: "approve" | "revise" | "stop", text? }
  *
  * A run is a chat of its own, so it can be read and continued. Its state is saved before each step, and sessions and
  * prompts have ids made from the run: after a restart the step is asked for again under the same id, which opencode takes
  * once. A schedule starts runs only while the app is up; one that was missed starts when it comes up, for a day.
  * Cloud Scheduler wakes the app at set hours for them (deploy/setup-wake.sh).
+ *
+ * Agents with a goal of their own (duties.ts) do their work as runs, too.
  */
 import { ClientError, type OpenCodeClient } from "@opencode/client"
 import { randomBytes } from "node:crypto"
@@ -25,6 +27,8 @@ import { fail, Refused, replace, take } from "./suggestions"
 export const FLOWS = "/agent-api/flows"
 /** What the agent answers when a quiet flow found nothing to tell. */
 export const NOTHING = "알릴 것 없음"
+/** How the name of a run starts in which an agent plans (duties.ts). */
+export const PLAN = "계획: "
 const TRIES = 3
 const DAY = 24 * 60 * 60_000
 const KEEP_RUNS = 100
@@ -63,6 +67,10 @@ export type Run = {
   tries: number
   /** Why the check sent it back. */
   feedback?: string
+  /** How often the user sent the work back instead of approving it. */
+  round?: number
+  /** The agent (duties.ts) whose work this is. */
+  duty?: string
   /** What the last agent step answered. */
   output: string
   cost: number
@@ -105,13 +113,18 @@ export function parseFlow(input: unknown): Content {
     if (step.type === "check" && before !== "agent") throw new Refused("검사 단계는 에이전트 단계 바로 뒤에 와야 해요.")
     if (step.type === "approve" && before === "approve") throw new Refused("승인 단계가 두 번 이어졌어요.")
   }
-  const plan = body.schedule ? (Object(body.schedule) as Record<string, unknown>) : undefined
-  const days = [...new Set(Array.isArray(plan?.days) ? plan.days : [])].filter(
+  return { name, steps, schedule: parseSchedule(body.schedule), quiet: body.quiet === true }
+}
+
+export function parseSchedule(input: unknown): Schedule | null {
+  if (!input) return null
+  const plan = Object(input) as Record<string, unknown>
+  const days = [...new Set(Array.isArray(plan.days) ? plan.days : [])].filter(
     (day): day is number => Number.isInteger(day) && Number(day) >= 0 && Number(day) <= 6,
   )
-  if (plan && (!days.length || typeof plan.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time)))
+  if (!days.length || typeof plan.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(plan.time))
     throw new Refused("예약할 요일과 시각을 골라 주세요.")
-  return { name, steps, schedule: plan ? { days: days.toSorted(), time: String(plan.time) } : null, quiet: body.quiet === true }
+  return { days: days.toSorted(), time: plan.time }
 }
 
 /** Minutes the zone is ahead of UTC at that time. */
@@ -165,6 +178,7 @@ export function createFlows(options: {
   const state: Saved = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Saved) : { flows: [], runs: [] }
   const active = new Set<string>()
   let closing = false
+  let listener = (_now?: number) => {}
 
   function save() {
     const over = state.runs.filter((run) => run.ended)
@@ -173,13 +187,18 @@ export function createFlows(options: {
     replace(file, JSON.stringify(state, null, 1))
   }
   const day = (at: number) => Math.floor((at + ahead(zone, at) * 60_000) / DAY)
-  const spent = () => state.runs.filter((run) => day(run.started) === day(Date.now())).reduce((sum, run) => sum + run.cost, 0)
+  /** Dollars today, over all runs or those of one agent. */
+  const spent = (duty?: string) =>
+    state.runs.filter((run) => day(run.started) === day(Date.now()) && (!duty || run.duty === duty)).reduce((sum, run) => sum + run.cost, 0)
 
   // ── runs ──────────────────────────────────────────────────────────────────
 
   function end(run: Run, result: "done" | "failed" | "stopped", note?: string) {
     Object.assign(run, { state: result, ended: Date.now(), ...(note ? { note } : {}) })
     save()
+    listener()
+    // An agent tells about its work as a whole.
+    if (run.duty && result !== "failed") return
     if (result === "stopped" || (result === "done" && run.quiet && run.output.trim().startsWith(NOTHING))) return
     const body = result === "done" ? "업무 결과가 준비됐어요" : "업무를 끝내지 못했어요"
     void options.notify?.({ session: run.session, body }).catch(() => {})
@@ -211,8 +230,10 @@ export function createFlows(options: {
   const create = (id: string, title: string, run: Run, permissions: ReturnType<typeof readOnly>) =>
     client.session.create({ id, title, location: { directory }, metadata: { flow: run.flow, run: run.id }, permissions })
 
+  const attempt = (run: Run) => `${run.step}_${run.tries}${run.round ? `_${run.round}` : ""}`
+
   async function judge(run: Run, criterion: string) {
-    const id = `${run.session}_check_${run.step}_${run.tries}`
+    const id = `${run.session}_check_${attempt(run)}`
     await create(id, `검사: ${run.name}`, run, [{ action: "*", resource: "*", effect: "deny" }])
     // Out of the list of chats; it is one opinion and nothing to go on with.
     await client.session.update({ sessionID: id, archived: true })
@@ -243,6 +264,8 @@ export function createFlows(options: {
     if (step.type === "approve") {
       run.state = "waiting"
       save()
+      listener()
+      if (run.duty) return
       void options.notify?.({ session: run.session, body: "승인을 기다리는 업무가 있어요" }).catch(() => {})
       return
     }
@@ -257,10 +280,11 @@ export function createFlows(options: {
     // The first step made the session; the rights are the step's own.
     const rights = step.type === "write" ? [] : readOnly(options.connections?.() ?? [])
     await create(run.session, run.name, run, rights)
-    await client.session.update({ sessionID: run.session, permissions: rights })
+    // An agent's plan is not a chat to go on with.
+    await client.session.update({ sessionID: run.session, permissions: rights, ...(run.duty && run.steps.length === 1 && run.name.startsWith(PLAN) ? { archived: true } : {}) })
     const last = !run.steps.slice(run.step + 1).some((item) => item.type !== "check")
     const text = run.feedback
-      ? `검사에서 고칠 점이 나왔어요. 고쳐서 전체 결과를 다시 써 주세요.\n\n${run.feedback}`
+      ? `${run.tries ? "검사에서 고칠 점이 나왔어요." : "사용자가 고쳐 달라고 했어요."} 고쳐서 전체 결과를 다시 써 주세요.\n\n${run.feedback}`
       : [
           step.text,
           step.type === "agent"
@@ -268,7 +292,7 @@ export function createFlows(options: {
             : "(사용자가 앞의 결과를 승인했어요. 승인한 내용 그대로만 실행하세요.)",
           ...(run.quiet && last ? [`(알릴 만한 것이 없으면 다른 말 없이 "${NOTHING}"이라고만 답하세요.)`] : []),
         ].join("\n\n")
-    const output = await ask(run.session, `msg_${run.id}_${run.step}_${run.tries}`, text)
+    const output = await ask(run.session, `msg_${run.id}_${attempt(run)}`, text)
     const session = await client.session.get({ sessionID: run.session })
     run.cost = session.cost + run.checks
     if (step.type === "write") await client.session.update({ sessionID: run.session, permissions: readOnly(options.connections?.() ?? []) })
@@ -299,16 +323,21 @@ export function createFlows(options: {
 
   function start(flow: Flow, scheduled: boolean) {
     if (state.runs.some((run) => run.flow === flow.id && !run.ended)) throw new Refused("이 업무는 이미 진행 중이에요.")
+    const { name, version, steps, quiet } = flow
+    launch({ flow: flow.id, name, version, steps, quiet, scheduled })
+  }
+
+  function launch(of: Pick<Run, "flow" | "name" | "version" | "steps" | "quiet" | "scheduled" | "duty">) {
     if (spent() >= limit) throw new Refused(`오늘 업무에 쓸 비용($${limit})을 다 썼어요.`)
     const id = `${Date.now().toString(36)}${randomBytes(4).toString("hex")}`
-    const { name, version, steps, quiet } = flow
     const run: Run = {
-      ...{ id, flow: flow.id, name, version, steps, quiet, scheduled },
+      ...{ id, ...of },
       ...{ session: `ses_flow_${id}`, state: "running", step: 0, tries: 0, output: "", cost: 0, checks: 0, started: Date.now() },
     }
     state.runs.push(run)
     save()
     void drive(run)
+    return run
   }
 
   /** Starts what is due. */
@@ -328,6 +357,7 @@ export function createFlows(options: {
         console.error(`flow ${flow.id}: ${err instanceof Error ? err.message : err}`)
       }
     }
+    listener(now)
   }
 
   // ── flows ─────────────────────────────────────────────────────────────────
@@ -350,15 +380,18 @@ export function createFlows(options: {
     save()
   }
 
-  function decide(run: Run, action: unknown) {
+  function decide(run: Run, action: unknown, text: string) {
     if (run.ended) throw new Refused("이미 끝난 실행이에요.")
     if (action === "stop") {
-      end(run, "stopped", "사용자가 멈췄어요.")
+      end(run, "stopped", text || "사용자가 멈췄어요.")
       return void client.session.interrupt({ sessionID: run.session }).catch(() => {})
     }
-    if (action !== "approve" || run.state !== "waiting") throw new Refused("지금은 할 수 없어요.")
-    Object.assign(run, { state: "running", step: run.step + 1 })
+    if ((action !== "approve" && action !== "revise") || run.state !== "waiting") throw new Refused("지금은 할 수 없어요.")
+    if (action === "revise" && !text) throw new Refused("고칠 점을 적어 주세요.")
+    const back = { step: run.steps.findLastIndex((step, i) => i < run.step && step.type === "agent"), round: (run.round ?? 0) + 1, feedback: text }
+    Object.assign(run, { state: "running", ...(action === "approve" ? { step: run.step + 1 } : back) })
     save()
+    listener()
     void drive(run)
   }
 
@@ -371,7 +404,8 @@ export function createFlows(options: {
     if (req.method === "POST" && id === "runs") {
       const run = state.runs.find((item) => item.id === action)
       if (!run) throw new Refused("없는 실행이에요.")
-      return decide(run, Object(body).action)
+      const { action: choice, text } = Object(body) as Record<string, unknown>
+      return decide(run, choice, typeof text === "string" ? text.trim().slice(0, 2000) : "")
     }
     const flow = state.flows.find((item) => item.id === id)
     if (!flow) throw new Refused("없는 업무예요.")
@@ -394,6 +428,17 @@ export function createFlows(options: {
       setInterval(tick, 30_000).unref()
     },
     tick,
+    launch,
+    spent,
+    zone,
+    limit,
+    run: (id: string) => state.runs.find((run) => run.id === id),
+    stop: (id: string, why = "") => {
+      const run = state.runs.find((item) => item.id === id)
+      if (run && !run.ended) decide(run, "stop", why)
+    },
+    /** Calls back whenever a run ended, waits for the user or goes on after that, and with each tick. */
+    listen: (fn: (now?: number) => void) => void (listener = fn),
     /** Starts what is due and waits until nothing runs, or until `most` milliseconds are over. */
     async work(most: number) {
       tick()

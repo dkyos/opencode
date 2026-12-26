@@ -113,6 +113,20 @@ opencode watches it, so a change counts from the next model step. The CLI has no
   request besides. The day and the schedules follow `AGENT_TIMEZONE` (Asia/Seoul).
 - The agent can suggest a flow in a chat (`suggest_flow`). It cannot run until the user looked at it and saved it.
 
+## Agents with a duty
+
+담당 에이전트 (`server/duties.ts`) have a goal, rules and a budget instead of steps, and find their work themselves. A shift
+starts by a schedule, by hand, or when the user answers or tells the agent something:
+
+1. **Plan**: the agent looks at the goal, its notes, its tasks and what the user said, and plans up to three tasks and two questions.
+2. **Work**: each task is a run of `flows.ts`: it only reads, another session checks the result, and what is to be written waits
+   for the user, who approves it, sends it back with a comment or refuses it. The next plan sees the reasons.
+3. **Again** while tasks get done, three plans a shift at most. What waits for the user does not hold up the rest.
+
+- A plan is data: it is read with limits and cannot give a task more rights than a flow has.
+- The budget per day is part of `FLOWS_DAILY_USD` and checked between steps, so the step that crosses it still finishes.
+- The agent writes its notes without asking. Only its own shifts read them, and the user can edit them.
+
 ## Memory
 
 기억 (`server/memory.ts`) is sent with every chat, from `agent-memory.md` under opencode's `instructions`. The agent suggests

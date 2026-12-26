@@ -3,7 +3,7 @@ import type { Flow, Flows, Run, Schedule, Step } from "../../server/flows"
 import { agentApi } from "../agentApi"
 import { errorText } from "../api"
 
-const DAYS = ["일", "월", "화", "수", "목", "금", "토"]
+export const DAYS = ["일", "월", "화", "수", "목", "금", "토"]
 const STEPS: Record<Step["type"], { name: string; help: string; hint: string }> = {
   agent: { name: "에이전트", help: "읽기만 하며 자료를 모으고 결과를 써요", hint: "예: 이번 주 위키에서 바뀐 내용을 요약해 줘" },
   check: { name: "검사", help: "다른 에이전트가 바로 앞 결과를 확인해요. 통과할 때까지 두 번 더 고쳐요", hint: "예: 모든 수치에 출처가 있다" },
@@ -45,9 +45,9 @@ const TEMPLATES: Draft[] = [
   },
 ]
 
-const when = (schedule: Schedule) =>
+export const when = (schedule: Schedule) =>
   `${schedule.days.length === 7 ? "매일" : schedule.days.map((day) => DAYS[day]).join("·")} ${schedule.time}`
-const time = (at: number) => new Date(at).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })
+export const time = (at: number) => new Date(at).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })
 
 /** Work in fixed steps: made here or suggested by the agent, started by hand or by a schedule. */
 export function FlowPage() {
@@ -68,7 +68,7 @@ export function FlowPage() {
     }
   }, [])
   useEffect(() => void run(), [run])
-  const going = data?.runs.some((item) => item.state === "running")
+  const going = data?.runs.some((item) => !item.duty && item.state === "running")
   useEffect(() => {
     const timer = setInterval(
       () => void agentApi<Flows>("flows").then(setData, () => {}),
@@ -77,7 +77,9 @@ export function FlowPage() {
     return () => clearInterval(timer)
   }, [going])
 
-  const waiting = data?.runs.filter((item) => item.state === "waiting") ?? []
+  // The work of agents is on their own page.
+  const runs = data?.runs.filter((item) => !item.duty) ?? []
+  const waiting = runs.filter((item) => item.state === "waiting")
   return (
     <section className="page">
       <div className="page-inner">
@@ -95,25 +97,7 @@ export function FlowPage() {
         </p>
         {error ? <div className="error-box">{error}</div> : null}
         {waiting.map((item) => (
-          <article key={item.id} className="project-card style-card flow-wait">
-            <header>
-              <span className="project-name">{item.name}: 승인할까요?</span>
-            </header>
-            <div className="flow-output">{item.output}</div>
-            <p className="modal-note">다음 단계: {item.steps[item.step + 1]?.text ?? "여기서 끝나요"}</p>
-            <footer>
-              <a className="btn ghost question-link" href={`#/s/${item.session}`}>
-                대화 보기
-              </a>
-              <span className="spacer" />
-              <button className="btn ghost" disabled={busy} onClick={() => void run(`/runs/${item.id}`, "POST", { action: "stop" })}>
-                그만두기
-              </button>
-              <button className="btn primary" disabled={busy} onClick={() => void run(`/runs/${item.id}`, "POST", { action: "approve" })}>
-                승인
-              </button>
-            </footer>
-          </article>
+          <WaitCard key={item.id} run={item} busy={busy} onDecide={(body) => void run(`/runs/${item.id}`, "POST", body)} />
         ))}
         <div className="project-grid">
           {data?.flows.map((flow) => (
@@ -149,11 +133,11 @@ export function FlowPage() {
             </div>
           </>
         ) : null}
-        {data?.runs.length ? (
+        {runs.length ? (
           <>
             <h2 className="flow-head">실행 기록</h2>
             <ul className="connector-list">
-              {data.runs.slice(0, 30).map((item) => (
+              {runs.slice(0, 30).map((item) => (
                 <li key={item.id}>
                   <span className={`dot ${DOTS[item.state]}`} />
                   <span className="connector-name">
@@ -187,6 +171,82 @@ export function FlowPage() {
         />
       ) : null}
     </section>
+  )
+}
+
+/** A result that waits: approve it, say what to change, or refuse it. */
+export function WaitCard({ run, busy, onDecide }: {
+  run: Pick<Run, "name" | "session" | "output" | "steps" | "step">
+  busy: boolean
+  onDecide: (body: { action: "approve" | "revise" | "stop"; text?: string }) => void
+}) {
+  const [text, setText] = useState("")
+  return (
+    <article className="project-card style-card flow-wait">
+      <header>
+        <span className="project-name">{run.name}: 승인할까요?</span>
+      </header>
+      <div className="flow-output">{run.output}</div>
+      <p className="modal-note">승인하면: {run.steps[run.step + 1]?.text ?? "여기서 끝나요"}</p>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={2}
+        maxLength={2000}
+        placeholder="고칠 점이나 거절하는 이유 (승인할 때는 비워 두세요)"
+        aria-label={`${run.name}: 고칠 점`}
+      />
+      <footer>
+        <a className="btn ghost question-link" href={`#/s/${run.session}`}>
+          대화 보기
+        </a>
+        <span className="spacer" />
+        <button className="btn ghost" disabled={busy} onClick={() => onDecide({ action: "stop", text })}>
+          거절
+        </button>
+        <button className="btn ghost" disabled={busy || !text.trim()} onClick={() => onDecide({ action: "revise", text })}>
+          수정 요청
+        </button>
+        <button className="btn primary" disabled={busy || Boolean(text.trim())} onClick={() => onDecide({ action: "approve" })}>
+          승인
+        </button>
+      </footer>
+    </article>
+  )
+}
+
+export function ScheduleField({ schedule, onChange }: { schedule: Schedule | null; onChange: (schedule: Schedule | null) => void }) {
+  return (
+    <>
+      <label className="flow-check">
+        <input
+          type="checkbox"
+          checked={Boolean(schedule)}
+          onChange={(e) => onChange(e.target.checked ? { days: [1, 2, 3, 4, 5], time: "09:00" } : null)}
+        />
+        예약 실행
+      </label>
+      {schedule ? (
+        <div className="flow-step-head">
+          {DAYS.map((name, day) => {
+            const on = schedule.days.includes(day)
+            return (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={on}
+                aria-label={`${name}요일`}
+                className={`btn flow-day ${on ? "primary" : "ghost"}`}
+                onClick={() => onChange({ ...schedule, days: on ? schedule.days.filter((d) => d !== day) : [...schedule.days, day].toSorted() })}
+              >
+                {name}
+              </button>
+            )
+          })}
+          <input type="time" required value={schedule.time} aria-label="시각" onChange={(e) => onChange({ ...schedule, time: e.target.value })} />
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -317,43 +377,7 @@ function FlowDialog({ initial, onSaved, onClose }: { initial: Draft; onSaved: (f
             ))}
           </div>
         ) : null}
-        <label className="flow-check">
-          <input
-            type="checkbox"
-            checked={Boolean(draft.schedule)}
-            onChange={(e) => setDraft({ ...draft, schedule: e.target.checked ? { days: [1, 2, 3, 4, 5], time: "09:00" } : null })}
-          />
-          예약 실행
-        </label>
-        {draft.schedule ? (
-          <div className="flow-step-head">
-            {DAYS.map((name, day) => {
-              const schedule = draft.schedule!
-              const on = schedule.days.includes(day)
-              return (
-                <button
-                  key={name}
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={`${name}요일`}
-                  className={`btn flow-day ${on ? "primary" : "ghost"}`}
-                  onClick={() =>
-                    setDraft({ ...draft, schedule: { ...schedule, days: on ? schedule.days.filter((d) => d !== day) : [...schedule.days, day].toSorted() } })
-                  }
-                >
-                  {name}
-                </button>
-              )
-            })}
-            <input
-              type="time"
-              required
-              value={draft.schedule.time}
-              aria-label="시각"
-              onChange={(e) => setDraft({ ...draft, schedule: { ...draft.schedule!, time: e.target.value } })}
-            />
-          </div>
-        ) : null}
+        <ScheduleField schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
         <label className="flow-check">
           <input type="checkbox" checked={draft.quiet} onChange={(e) => setDraft({ ...draft, quiet: e.target.checked })} />
           알릴 것이 있을 때만 알림 보내기
