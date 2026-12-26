@@ -1,12 +1,13 @@
 /**
  * What agent-web adds to the agent loop, loaded into opencode by server/loop.ts: Auto, which picks the model (auto/), the
- * user's connectors (connectors.ts), a goal's check command (goal.ts), tools to suggest a memory or a flow (suggest.ts), and two limits.
+ * user's connectors (connectors.ts), a goal's check command (goal.ts), tools to suggest a memory or a flow (suggest.ts), and limits.
  *
  * - Repeats: a call that keeps giving the same result while nothing new is tried is refused, so the model changes course.
  * - Budget: one request, subagents, goal rounds and their reviews included, may spend `budget` dollars, or what its goal
  *   says (terms.ts). The model is told to wrap up at
  *   80%; past the limit its tools are refused, which leaves it to answer with what it has. Messages the user adds while
  *   it works count as the same request.
+ * - Calls: a session that server/flows.ts gave a number of calls gets no more of them, those of its programs included.
  *
  * The state is in memory: a turn resumed after a restart starts with a fresh allowance.
  */
@@ -90,6 +91,8 @@ const plugin: Plugin.Plugin = {
     /** Sessions with a message from the user that no new turn has started on yet. */
     const asked = new Set<string>()
     const roots = new Map<string, string>()
+    /** Calls left in the sessions that have a limit. */
+    const calls = new Map<string, number>()
     /** Budgets of the active goals that have their own. */
     const goals = new Map<string, number>()
     /** What each session has cost so far. Its growth is spending: steps, but also goal reviews and compactions. */
@@ -98,7 +101,8 @@ const plugin: Plugin.Plugin = {
     const rootOf = async (sessionID: string): Promise<string> => {
       const known = roots.get(sessionID)
       if (known) return known
-      const { parentID } = await ctx.session.get({ sessionID })
+      const { parentID, metadata } = await ctx.session.get({ sessionID })
+      if (typeof metadata?.calls === "number" && !calls.has(sessionID)) calls.set(sessionID, metadata.calls)
       const root = parentID ? await rootOf(parentID) : sessionID
       roots.set(sessionID, root)
       return root
@@ -132,6 +136,12 @@ const plugin: Plugin.Plugin = {
       }
       if ((await budgetOf(event.sessionID)).exceeded())
         refuse("The budget for this request is used up, so no more tools run. Answer now: what you found, what is left.")
+      const left = calls.get(event.sessionID)
+      // The program itself is no look at anything.
+      if (left !== undefined && event.tool !== "execute") {
+        if (left <= 0) refuse("All tool calls allowed here are used up. Answer now with what you have seen, and note what you could not look at.")
+        calls.set(event.sessionID, left - 1)
+      }
       // A program may poll on purpose; it is one call to the model.
       if (event.codemode) return
       if (of(repeats, event.sessionID, createRepeats).blocked(`${event.tool} ${stable(event.input)}`))
@@ -192,6 +202,7 @@ const plugin: Plugin.Plugin = {
           roots.delete(sessionID)
           goals.delete(sessionID)
           totals.delete(sessionID)
+          calls.delete(sessionID)
           checks.forget(sessionID)
           continue
         }

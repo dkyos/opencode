@@ -69,6 +69,8 @@ export type Run = {
   feedback?: string
   /** How often the user sent the work back instead of approving it. */
   round?: number
+  /** Tool calls it may make, those of its programs included; the plugin (plugin/index.ts) refuses the rest. */
+  calls?: number
   /** The agent (duties.ts) whose work this is. */
   duty?: string
   /** What the last agent step answered. */
@@ -228,7 +230,7 @@ export function createFlows(options: {
   }
 
   const create = (id: string, title: string, run: Run, permissions: ReturnType<typeof readOnly>) =>
-    client.session.create({ id, title, location: { directory }, metadata: { flow: run.flow, run: run.id }, permissions })
+    client.session.create({ id, title, location: { directory }, metadata: { flow: run.flow, run: run.id, ...(run.calls ? { calls: run.calls } : {}) }, permissions })
 
   const attempt = (run: Run) => `${run.step}_${run.tries}${run.round ? `_${run.round}` : ""}`
 
@@ -260,7 +262,8 @@ export function createFlows(options: {
   async function advance(run: Run) {
     const step = run.steps[run.step]
     if (!step) return end(run, "done")
-    if (spent() >= limit) return end(run, "failed", `오늘 업무에 쓸 비용($${limit})을 다 썼어요.`)
+    // Checks are cheap and a write is what the user just approved: the limit does not throw away work that is paid for.
+    if (step.type === "agent" && spent() >= limit) return end(run, "failed", `오늘 업무에 쓸 비용($${limit})을 다 썼어요.`)
     if (step.type === "approve") {
       run.state = "waiting"
       save()
@@ -327,7 +330,7 @@ export function createFlows(options: {
     launch({ flow: flow.id, name, version, steps, quiet, scheduled })
   }
 
-  function launch(of: Pick<Run, "flow" | "name" | "version" | "steps" | "quiet" | "scheduled" | "duty">) {
+  function launch(of: Pick<Run, "flow" | "name" | "version" | "steps" | "quiet" | "scheduled" | "duty" | "calls">) {
     if (spent() >= limit) throw new Refused(`오늘 업무에 쓸 비용($${limit})을 다 썼어요.`)
     const id = `${Date.now().toString(36)}${randomBytes(4).toString("hex")}`
     const run: Run = {

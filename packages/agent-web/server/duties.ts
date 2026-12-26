@@ -28,6 +28,9 @@ const MAX_QUESTIONS = 2
 const MAX_ROUNDS = 3
 const KEEP_TASKS = 60
 const MAX_NOTES = 4000
+/** Tool calls of a plan: what it is told, and where the plugin stops it, so that one large batch does not fail halfway. */
+const LOOKS = 25
+const MAX_LOOKS = 40
 
 export type TaskState = "todo" | "working" | "review" | "question" | "done" | "failed" | "dropped"
 export type Task = {
@@ -123,7 +126,8 @@ function planPrompt(duty: Duty, zone: string) {
     `<from_user>\n${duty.inbox.join("\n---\n") || "없음"}\n</from_user>`,
     [
       "이번에 할 일을 정하세요. 지금은 계획만 하고 일은 하지 마세요.",
-      "1. 목표에 비추어 지금 상황을 연결된 위키, 작업 폴더, 필요하면 웹에서 짧게 확인하세요. 도구 호출은 10번, 웹 검색은 3번까지예요.",
+      "1. 목표에 비추어 지금 상황을 연결된 위키, 작업 폴더, 필요하면 웹에서 짧게 확인하세요. 웹 검색은 3번까지예요.",
+      `   조회는 프로그램 안에서 부르는 것까지 모두 합쳐 ${LOOKS}번까지예요. 넘으면 거부돼요. 목록과 검색으로 좁힌 뒤 꼭 필요한 문서만 여세요. 다 보지 못한 곳은 notes에 적어 다음에 이어서 보세요.`,
       `2. 목표에 가장 도움이 되는 일을 최대 ${MAX_TASKS}개 고르세요. 지금 할 만한 일이 없으면 tasks를 비우세요. 일을 만들어 내지 마세요.`,
       "3. from_user의 말을 가장 먼저 반영하세요. 거절된 일을 그대로 다시 하지 말고, note의 이유를 따르세요.",
       "4. 이미 열려 있거나 끝난 일을 되풀이하지 마세요. 사용자만 정할 수 있는 것은 questions로 물으세요.",
@@ -225,8 +229,8 @@ export function createDuties(options: {
     duty.last = { at: now, report: plan.report }
   }
 
-  const launch = (duty: Duty, name: string, steps: Step[]) =>
-    flows.launch({ flow: duty.id, duty: duty.id, name, steps, version: 1, quiet: false, scheduled: false })
+  const launch = (duty: Duty, name: string, steps: Step[], calls?: number) =>
+    flows.launch({ ...(calls ? { calls } : {}), flow: duty.id, duty: duty.id, name, steps, version: 1, quiet: false, scheduled: false })
 
   /** Moves a shift on as far as it goes without waiting. */
   function proceed(duty: Duty) {
@@ -256,7 +260,7 @@ export function createDuties(options: {
         return void Object.assign(task, { state: "working", run: run.id, session: run.session })
       }
       Object.assign(shift, { rounds: shift.rounds + 1, planned: Date.now(), heard: duty.inbox.length })
-      shift.plan = launch(duty, `${PLAN}${duty.name}`, [{ type: "agent", text: planPrompt(duty, flows.zone) }]).id
+      shift.plan = launch(duty, `${PLAN}${duty.name}`, [{ type: "agent", text: planPrompt(duty, flows.zone) }], MAX_LOOKS).id
     } catch (err) {
       finish(duty, err instanceof Error ? err.message : String(err))
     }

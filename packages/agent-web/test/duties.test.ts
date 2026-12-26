@@ -114,6 +114,19 @@ test("work ends at the daily limit, and rounds have an end", async () => {
   expect(cheap.prompts.filter((item) => planning(item.text))).toHaveLength(3)
 })
 
+test("a draft that reached the limit still waits for the user, and is written once approved", async () => {
+  const { call, decide, settle } = setup(
+    (text) => (planning(text) ? plan([{ title: "올리기", work: "초안", check: "c", write: "올리기" }]) : text.startsWith("Judge") ? '{"pass": true}' : "초안"),
+    1,
+  )
+  const id = (await call("", "POST", { ...duty, limit: 2 })).duties[0]!.id
+  await call(`/${id}/start`, "POST", {})
+  const now = await settle()
+  expect(now.spent).toBe(3)
+  await decide(now.waiting[0]!.id, { action: "approve" })
+  expect((await settle()).duties[0]!.tasks[0]!.state).toBe("done")
+})
+
 test("a schedule starts a shift, and a wake waits for all of it", async () => {
   let plans = 0
   const { flows, call } = setup((text) => (planning(text) ? plan(++plans > 1 ? [] : [{ title: "일", work: "일" }]) : "x"))

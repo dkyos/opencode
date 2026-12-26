@@ -119,12 +119,14 @@ opencode watches it, so a change counts from the next model step. The CLI has no
 starts by a schedule, by hand, or when the user answers or tells the agent something:
 
 1. **Plan**: the agent looks at the goal, its notes, its tasks and what the user said, and plans up to three tasks and two questions.
+   It gets 40 tool calls for that, those inside its programs included; the plugin refuses the rest.
 2. **Work**: each task is a run of `flows.ts`: it only reads, another session checks the result, and what is to be written waits
    for the user, who approves it, sends it back with a comment or refuses it. The next plan sees the reasons.
 3. **Again** while tasks get done, three plans a shift at most. What waits for the user does not hold up the rest.
 
 - A plan is data: it is read with limits and cannot give a task more rights than a flow has.
-- The budget per day is part of `FLOWS_DAILY_USD` and checked between steps, so the step that crosses it still finishes.
+- The budget per day is part of `FLOWS_DAILY_USD` and checked before the agent works, so the step that crosses it still
+  finishes, and its result is still checked, shown for approval and written.
 - The agent writes its notes without asking. Only its own shifts read them, and the user can edit them.
 
 ## Memory
