@@ -13,6 +13,7 @@
  * - Serves the built web UI (STATIC_DIR) with an SPA fallback, and streams /api responses (SSE).
  */
 import { SANDBOX_HEADERS, SANDBOX_PAGE } from "./sandbox"
+import { SECURITY_HEADERS, unwanted } from "./guard"
 import * as State from "./state"
 import { autoModels, loopConfig, WEB_CONFIG } from "./loop"
 import { RATE, createRate } from "./rate"
@@ -308,17 +309,9 @@ async function allowed(req: Request, url: URL): Promise<User | undefined> {
 // ── proxy ───────────────────────────────────────────────────────────────────
 const HOP = ["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-authorization", "te", "trailer"]
 
-// Browsers label every request with its initiator. The IAP cookie rides along on any request to this host, and the
-// gateway adds the server credential, so writes from another site (or a sandboxed preview frame) must be refused.
-function crossSite(req: Request) {
-  if (req.method === "GET" || req.method === "HEAD") return false
-  const site = req.headers.get("sec-fetch-site")
-  return site !== null && site !== "same-origin" && site !== "none"
-}
-
 async function proxy(req: Request, url: URL): Promise<Response> {
   if (!ready) return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
-  if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+  if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
   const headers = new Headers(req.headers)
   for (const name of HOP) headers.delete(name)
   headers.delete("cookie") // IAP session cookies stay at the edge
@@ -350,13 +343,6 @@ async function proxy(req: Request, url: URL): Promise<Response> {
 }
 
 // ── static UI ───────────────────────────────────────────────────────────────
-const SECURITY_HEADERS = {
-  "content-security-policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'",
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-}
-
 function staticFile(pathname: string): Response {
   const relative = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, "")
   let file = join(STATIC_DIR, relative)
@@ -399,37 +385,37 @@ Bun.serve({
     if (p.startsWith("/agent-api/") && (!ready || !services))
       return new Response("starting", { status: 503, headers: { "retry-after": "2" } })
     if (p === PROJECTS || p.startsWith(`${PROJECTS}/`)) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.projects(req, url)
     }
     if (p === CONNECTORS || p.startsWith(`${CONNECTORS}/`)) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.connectors(req, url)
     }
     if (p === STYLES || p.startsWith(`${STYLES}/`)) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.styles(req, url)
     }
     if (p === MEMORY || p.startsWith(`${MEMORY}/`)) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.memory(req, url)
     }
     if (p === FLOWS || p.startsWith(`${FLOWS}/`)) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.flows.handle(req, url)
     }
     if (p === DUTIES || p.startsWith(`${DUTIES}/`)) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.duties.handle(req, url)
     }
     if (p === RATE) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return rate(req)
     }
     if (p === AUTO_STEPS) return services!.auto(req, url)
     if (p === SEARCH) return services!.search(req, url)
     if (p === PUSH || p.startsWith(`${PUSH}/`)) {
-      if (crossSite(req)) return new Response("cross-site request refused", { status: 403 })
+      if (unwanted(req)) return new Response("cross-site request refused", { status: 403 })
       return services!.push.handle(req, url)
     }
     if (p === "/api" || p.startsWith("/api/") || p.startsWith("/auth/") || p === "/openapi.json") return proxy(req, url)

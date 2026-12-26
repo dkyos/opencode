@@ -3,20 +3,15 @@ import DOMPurify from "dompurify"
 import { titleOf, useOpenArtifact } from "../artifacts"
 import { renderBlocks } from "../markdown"
 import { diagramOf, drawDiagram, useRich } from "../rich"
+import { sanitizer } from "../sanitize"
 import { ChartBlock } from "./Chart"
 
-// Links from model output open in a new tab and never get the opener.
-DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-  if (node.tagName === "A") {
-    node.setAttribute("target", "_blank")
-    node.setAttribute("rel", "noopener noreferrer")
-  }
-})
+const sanitize = sanitizer(DOMPurify)
 
 let counter = 0
 
 const Html = memo(function Html({ html }: { html: string }) {
-  const clean = useMemo(() => ({ __html: DOMPurify.sanitize(html) }), [html])
+  const clean = useMemo(() => ({ __html: sanitize(html) }), [html])
   return <div className="md-block" dangerouslySetInnerHTML={clean} />
 })
 
